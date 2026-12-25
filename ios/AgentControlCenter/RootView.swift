@@ -1420,7 +1420,9 @@ private struct ChatView: View {
                     .foregroundStyle(.white)
                 HStack(spacing: 5) {
                     Circle().fill(api.isConnected ? CenterStyle.green : CenterStyle.orange).frame(width: 6, height: 6)
-                    Text(api.isConnected ? "متصل بمنظومة الوكلاء" : connectionMessage)
+                    Text(api.isConnected
+                         ? (api.healthInfo?.features?.chat == true ? "محادثة الذكاء الاصطناعي جاهزة" : "الخادم متصل • الذكاء الاصطناعي غير مهيّأ")
+                         : connectionMessage)
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(CenterStyle.muted)
                 }
