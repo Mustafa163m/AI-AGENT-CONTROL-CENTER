@@ -1,6 +1,17 @@
 import Foundation
 import Combine
 
+struct ChatTurn: Codable {
+    let role: String
+    let content: String
+}
+
+struct ChatResponse: Decodable {
+    let kind: String
+    let reply: String
+    let task: TaskItem?
+}
+
 struct TaskItem: Codable, Identifiable {
     let id: String
     let title: String?
@@ -128,6 +139,16 @@ final class APIClient: ObservableObject {
 
     func agents(offset: Int = 0, limit: Int = 100) async throws -> AgentPage {
         try await request("/api/agents?offset=\(max(0, offset))&limit=\(min(100, max(1, limit)))")
+    }
+
+    func chat(_ message: String, history: [ChatTurn]) async throws -> ChatResponse {
+        let payload: [String: Any] = [
+            "message": message,
+            "history": history.map { ["role": $0.role, "content": $0.content] },
+            "max_steps": 8
+        ]
+        let data = try JSONSerialization.data(withJSONObject: payload)
+        return try await request("/api/chat", method: "POST", body: data)
     }
 
     func submit(_ prompt: String, title: String, maxSteps: Int) async throws -> TaskItem {
