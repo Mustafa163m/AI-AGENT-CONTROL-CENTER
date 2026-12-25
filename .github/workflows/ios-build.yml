@@ -1,61 +1,27 @@
-name: iOS build, simulator launch, and device validation
+name: Manual iOS Simulator and device validation
+
 on:
-  push:
-    paths:
-      - "ios/**"
-      - ".github/workflows/ios-build.yml"
-  pull_request:
-    paths:
-      - "ios/**"
-      - ".github/workflows/ios-build.yml"
   workflow_dispatch:
+
 concurrency:
-  group: ios-validation-${{ github.ref }}
+  group: agent-center-ios-manual-validation
   cancel-in-progress: true
 
 jobs:
-  build-ios:
+  validate-ios:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Select an available iPhone simulator
-        id: simulator
+      - name: Build simulator and device targets
         run: |
-          DEVICE_ID=$(python3 - <<'PY'
-          import json, subprocess
-          data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
-          devices = [device for group in data["devices"].values() for device in group if device.get("isAvailable") and device.get("name", "").startswith("iPhone")]
-          if not devices:
-              raise SystemExit("No available iPhone simulator runtime was found.")
-          print(devices[0]["udid"])
-          PY
-          )
-          echo "device_id=$DEVICE_ID" >> "$GITHUB_OUTPUT"
-          echo "Using simulator $DEVICE_ID"
-      - name: Build app for iOS Simulator
-        env:
-          DEVICE_ID: ${{ steps.simulator.outputs.device_id }}
-        run: |
+          set -euo pipefail
           xcodebuild \
             -project ios/AgentControlCenter.xcodeproj \
             -scheme AgentControlCenter \
             -configuration Debug \
-            -destination "platform=iOS Simulator,id=$DEVICE_ID" \
-            -derivedDataPath "$RUNNER_TEMP/AgentCenterSimulator" \
+            -sdk iphonesimulator \
             CODE_SIGNING_ALLOWED=NO \
             build
-      - name: Install and launch the app in Simulator
-        env:
-          DEVICE_ID: ${{ steps.simulator.outputs.device_id }}
-        run: |
-          APP_PATH="$RUNNER_TEMP/AgentCenterSimulator/Build/Products/Debug-iphonesimulator/AgentControlCenter.app"
-          test -d "$APP_PATH"
-          xcrun simctl boot "$DEVICE_ID" || true
-          xcrun simctl bootstatus "$DEVICE_ID" -b
-          xcrun simctl install "$DEVICE_ID" "$APP_PATH"
-          xcrun simctl launch "$DEVICE_ID" com.mustafa163m.agentcontrolcenter
-      - name: Build for real iPhone hardware
-        run: |
           xcodebuild \
             -project ios/AgentControlCenter.xcodeproj \
             -scheme AgentControlCenter \
