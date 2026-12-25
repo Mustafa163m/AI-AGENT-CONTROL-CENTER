@@ -12,12 +12,12 @@ permissions:
   contents: write
 
 concurrency:
-  group: agent-center-ios-device-release-v3-macos15
+  group: agent-center-ios-device-release-v3-macos15-intel
   cancel-in-progress: false
 
 jobs:
   build-unsigned-ipa:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 50
     steps:
       - name: Checkout source
