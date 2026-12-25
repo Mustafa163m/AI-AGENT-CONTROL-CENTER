@@ -14,6 +14,13 @@ class Store:
             if "max_steps" not in columns:
                 c.execute("ALTER TABLE tasks ADD COLUMN max_steps INTEGER NOT NULL DEFAULT 8")
             c.execute("CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,task_id TEXT,at TEXT,kind TEXT,detail TEXT)")
+            c.execute("""CREATE TABLE IF NOT EXISTS users(
+                id TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE,password_salt TEXT NOT NULL,
+                password_hash TEXT NOT NULL,created_at TEXT NOT NULL)""")
+            c.execute("""CREATE TABLE IF NOT EXISTS sessions(
+                token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL,created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)""")
 
     def db(self):
         c=sqlite3.connect(self.path,timeout=30)
@@ -58,3 +65,32 @@ class Store:
     def events(self,tid):
         with self.db() as c:
             return [dict(x) for x in c.execute("SELECT * FROM events WHERE task_id=? ORDER BY id",(tid,))]
+    def create_user(self,email,salt,password_hash):
+        user_id=str(uuid.uuid4())
+        with self.db() as c:
+            c.execute(
+                "INSERT INTO users(id,email,password_salt,password_hash,created_at) VALUES(?,?,?,?,?)",
+                (user_id,email,salt,password_hash,now())
+            )
+        return {"id":user_id,"email":email}
+
+    def user_by_email(self,email):
+        with self.db() as c:
+            row=c.execute("SELECT id,email,password_salt,password_hash,created_at FROM users WHERE email=?",(email,)).fetchone()
+        return dict(row) if row else None
+
+    def create_session(self,token_hash,user_id,expires_at):
+        with self.db() as c:
+            c.execute("INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES(?,?,?,?)",
+                      (token_hash,user_id,now(),expires_at))
+
+    def session_user(self,token_hash):
+        with self.db() as c:
+            row=c.execute("""SELECT users.id,users.email,sessions.expires_at
+                FROM sessions JOIN users ON users.id=sessions.user_id
+                WHERE sessions.token_hash=? AND sessions.expires_at>?""",(token_hash,now())).fetchone()
+        return dict(row) if row else None
+
+    def revoke_session(self,token_hash):
+        with self.db() as c:
+            c.execute("DELETE FROM sessions WHERE token_hash=?",(token_hash,))
