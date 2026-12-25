@@ -6,7 +6,7 @@ private enum KeychainSecret {
     private static let service = Bundle.main.bundleIdentifier ?? "com.mustafa163m.agentcontrolcenter"
     private static let account = "agent-control-center-server-key"
 
-    static func load() -> String? {
+    static func load(account: String = "agent-control-center-server-key") -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -20,7 +20,7 @@ private enum KeychainSecret {
         return String(data: data, encoding: .utf8)
     }
 
-    static func save(_ value: String) {
+    static func save(_ value: String, account: String = "agent-control-center-server-key") {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -42,6 +42,17 @@ private enum KeychainSecret {
             SecItemAdd(insertion as CFDictionary, nil)
         }
     }
+}
+
+struct AccountInfo: Decodable {
+    let id: String
+    let email: String
+    let role: String?
+}
+
+private struct AccountSessionResponse: Decodable {
+    let access_token: String
+    let user: AccountInfo
 }
 
 struct ChatTurn: Codable {
@@ -133,6 +144,10 @@ final class APIClient: ObservableObject {
     @Published var apiKey: String {
         didSet { KeychainSecret.save(apiKey) }
     }
+    @Published var sessionToken: String {
+        didSet { KeychainSecret.save(sessionToken, account: "agent-control-center-account-session") }
+    }
+    @Published private(set) var accountEmail: String?
 
     @Published private(set) var isConnected = false
     @Published private(set) var lastChecked: Date?
@@ -142,6 +157,8 @@ final class APIClient: ObservableObject {
         baseURL = UserDefaults.standard.string(forKey: "serverURL") ?? ""
         let legacyKey = UserDefaults.standard.string(forKey: "serverKey") ?? ""
         apiKey = KeychainSecret.load() ?? legacyKey
+        sessionToken = KeychainSecret.load(account: "agent-control-center-account-session") ?? ""
+        accountEmail = UserDefaults.standard.string(forKey: "accountEmail")
         if !legacyKey.isEmpty {
             KeychainSecret.save(apiKey)
             UserDefaults.standard.removeObject(forKey: "serverKey")
@@ -166,7 +183,8 @@ final class APIClient: ObservableObject {
         req.timeoutInterval = 45
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        if !apiKey.isEmpty { req.setValue(apiKey, forHTTPHeaderField: "X-Agent-Key") }
+        let activeKey = sessionToken.isEmpty ? apiKey : sessionToken
+        if !activeKey.isEmpty { req.setValue(activeKey, forHTTPHeaderField: "X-Agent-Key") }
         req.httpBody = body
 
         let (data, response) = try await URLSession.shared.data(for: req)
@@ -178,6 +196,28 @@ final class APIClient: ObservableObject {
         }
         do { return try JSONDecoder().decode(T.self, from: data) }
         catch { throw APIError.decoding }
+    }
+
+    func registerAccount(email: String, password: String) async throws {
+        let payload = ["email": email, "password": password]
+        let data = try JSONSerialization.data(withJSONObject: payload)
+        let _: [String: Bool] = try await request("/api/auth/register", method: "POST", body: data)
+    }
+
+    func loginAccount(email: String, password: String) async throws {
+        let payload = ["email": email, "password": password]
+        let data = try JSONSerialization.data(withJSONObject: payload)
+        let response: AccountSessionResponse = try await request("/api/auth/login", method: "POST", body: data)
+        sessionToken = response.access_token
+        accountEmail = response.user.email
+        UserDefaults.standard.set(response.user.email, forKey: "accountEmail")
+    }
+
+    func logoutAccount() async throws {
+        let _: [String: Bool] = try await request("/api/auth/logout", method: "POST")
+        sessionToken = ""
+        accountEmail = nil
+        UserDefaults.standard.removeObject(forKey: "accountEmail")
     }
 
     func health() async throws -> HealthInfo {
