@@ -11,7 +11,7 @@ Self-hosted lead-agent orchestration with specialist delegation, persistent task
 - MCP stdio tools for Claude Desktop.
 - Optional Tavily web search and bounded public-page retrieval.
 - Conversational `/api/chat` endpoint that answers greetings and ordinary questions, or queues multi-step work.
-- Optional GitHub integration for repository inspection, branch creation, text-file commits, issues, pull requests, workflow dispatch/status, release assets, and Actions artifact links.
+- Optional GitHub integration for repository inspection, branch creation, text-file commits, issues, pull requests, workflow dispatch/status, bounded run waiting, release assets, and Actions artifact links.
 
 Important: 5,000 is the logical pool size, not 5,000 separate model processes or concurrent inference sessions. Actual model calls are capped by MAX_CONCURRENCY and provider quotas. Free model availability depends on provider offerings and limits.
 
