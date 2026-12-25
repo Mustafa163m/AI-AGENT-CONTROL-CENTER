@@ -323,28 +323,102 @@ async def github_list_workflow_runs(raw):
 
 
 async def github_dispatch_workflow(raw):
+    """Dispatch a GitHub Actions workflow, discover its run ID, and wait for its report."""
+    import asyncio
+    from datetime import datetime, timedelta, timezone
+
     args = _github_args(raw)
     repository = _repo(args)
     workflow = str(args.get("workflow", "")).strip()
     ref = str(args.get("ref", "")).strip()
     inputs = args.get("inputs", {})
+    try:
+        wait_seconds = max(0, min(900, int(args.get("wait_seconds", 300))))
+        poll_seconds = max(5, min(30, int(args.get("poll_seconds", 10))))
+    except (TypeError, ValueError):
+        raise ValueError("wait_seconds and poll_seconds must be integers.")
     if not workflow or not ref or not isinstance(inputs, dict):
         raise ValueError("Workflow dispatch requires workflow, ref, and an inputs object.")
     if len(ref) > 255 or any(char.isspace() for char in ref):
         raise ValueError("Provide a valid branch or tag ref.")
+
+    dispatched_at = datetime.now(timezone.utc)
     result = await _github(
         "POST",
-        f"/repos/{repository}/actions/workflows/{quote(workflow, safe='/')}/dispatches",
+        f"/repos/{repository}/actions/workflows/{quote(workflow, safe='')}/dispatches",
         {"ref": ref, "inputs": inputs},
     )
     if isinstance(result, dict) and not result.get("available", True):
         return result["message"]
+
+    runs_path = f"/repos/{repository}/actions/workflows/{quote(workflow, safe='')}/runs"
+    run_id = None
+    run_url = None
+    # GitHub's workflow_dispatch endpoint returns 204; poll the workflow runs
+    # endpoint to discover the newly created run ID before waiting on it.
+    for _ in range(12):
+        data = await _github(
+            "GET",
+            runs_path,
+            params={"event": "workflow_dispatch", "branch": ref, "per_page": 10},
+        )
+        if isinstance(data, dict) and not data.get("available", True):
+            return data["message"]
+        candidates = data.get("workflow_runs", []) if isinstance(data, dict) else []
+        for item in candidates:
+            created_at = item.get("created_at")
+            try:
+                created = datetime.fromisoformat(str(created_at).replace("Z", "+00:00"))
+            except (TypeError, ValueError):
+                continue
+            if (
+                item.get("event") == "workflow_dispatch"
+                and item.get("head_branch") == ref
+                and created >= dispatched_at - timedelta(seconds=15)
+            ):
+                run_id = item.get("id")
+                run_url = item.get("html_url")
+                break
+        if run_id:
+            break
+        await asyncio.sleep(5)
+
+    if not run_id:
+        return json.dumps({
+            "dispatched": True,
+            "repository": repository,
+            "workflow": workflow,
+            "ref": ref,
+            "status": "accepted_run_not_yet_visible",
+            "message": "GitHub accepted the dispatch, but the run has not appeared in the API yet. Do not treat this as completed.",
+            "actions_url": f"https://github.com/{repository}/actions",
+        }, ensure_ascii=False)
+
+    report = await github_wait_workflow_run(json.dumps({
+        "repository": repository,
+        "run_id": run_id,
+        "wait_seconds": wait_seconds,
+        "poll_seconds": poll_seconds,
+    }))
+    if isinstance(report, str):
+        try:
+            report_data = json.loads(report)
+        except json.JSONDecodeError:
+            report_data = {"wait_report": report}
+    else:
+        report_data = report
+    if isinstance(report_data, dict):
+        report_data["dispatched"] = True
+        report_data["workflow"] = workflow
+        report_data["ref"] = ref
+        if run_url:
+            report_data["run_url"] = run_url
+        return json.dumps(report_data, ensure_ascii=False)
     return json.dumps({
         "dispatched": True,
-        "repository": repository,
-        "workflow": workflow,
-        "ref": ref,
-        "next_step": "List workflow runs to capture the run ID and monitor its status.",
+        "run_id": run_id,
+        "run_url": run_url,
+        "wait_report": report_data,
     }, ensure_ascii=False)
 
 
