@@ -44,6 +44,7 @@ See .env.example. Key settings:
 - MAX_CONCURRENCY: simultaneous inference requests, 1–64.
 - AGENT_API_KEY: optional API authentication for mobile/backend calls.
 - GITHUB_TOKEN: optional fine-grained GitHub token with only the repository permissions you need (Metadata read, Contents read/write, Issues read/write, Pull requests read/write, Actions read/write if you want the agent to start workflows).
+- GITHUB_ALLOWED_REPOSITORIES: optional comma-separated owner/repo allowlist. The example limits agent operations to this project repository; add another repository explicitly when needed.
 - ENABLE_WEB_SEARCH=true and TAVILY_API_KEY: optional web search.
 
 The mobile chat sends conversation messages to `/api/chat`. Multi-step requests become tracked tasks; the iOS client polls task state and displays the final report. Actual work is limited to configured integrations. Video generation is not included until a supported video provider is connected; a written concept or storyboard must never be presented as a rendered video.
