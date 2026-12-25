@@ -31,7 +31,7 @@ Set OPENROUTER_API_KEY in the local .env file, then run:
 agent-center
 ~~~
 
-Open http://127.0.0.1:8787 locally. To allow an iPhone on the same network to connect, set HOST=0.0.0.0 and a strong AGENT_API_KEY, then use the computer's LAN address from the phone (or deploy behind HTTPS). Non-loopback hosts and GitHub integration are rejected unless AGENT_API_KEY is configured. To run with Docker, copy .env.example to .env, set the keys, and run docker compose up --build.
+Open http://127.0.0.1:8787 locally. For iPhone access on the same Wi-Fi, set OPENROUTER_API_KEY and a long random AGENT_API_KEY in .env, keep HOST=0.0.0.0, then run docker compose up --build -d. Docker publishes port 8787 on the host network and keeps SQLite data in a named persistent volume. Find the computer's LAN IPv4 address and enter http://<computer-LAN-IP>:8787 in the iPhone app, together with the same AGENT_API_KEY. Use HTTPS for access over the public internet. Non-loopback hosts and GitHub integration are rejected unless AGENT_API_KEY is configured.
 
 ## Connect Claude Desktop
 Follow docs/CLAUDE_MCP.md. Claude connects to the local MCP process and can call submit_task, get_task, list_tasks, list_agent_pools, and cancel_task.
