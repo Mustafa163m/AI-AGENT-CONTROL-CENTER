@@ -6,7 +6,7 @@ import secrets
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from .config import settings
@@ -86,6 +86,8 @@ async def register_account(body: AccountRegister, x_agent_key: str | None = Head
     if actor and actor.get("kind") != "admin":
         raise HTTPException(403, "Only the server owner can create accounts.")
     email = _normal_email(body.email)
+    if store.user_count() > 0:
+        raise HTTPException(409, "This server already has its personal owner account.")
     salt = secrets.token_bytes(16)
     password_hash = _password_digest(body.password, salt)
     try:
@@ -96,10 +98,16 @@ async def register_account(body: AccountRegister, x_agent_key: str | None = Head
 
 
 @app.post("/api/auth/login")
-async def login_account(body: AccountLogin):
+async def login_account(body: AccountLogin, request: Request):
     email = _normal_email(body.email)
+    client_ip = request.client.host if request.client else "unknown"
+    since = (datetime.now(timezone.utc) - timedelta(minutes=15)).isoformat()
+    if store.auth_attempt_count(client_ip, since) >= 8:
+        raise HTTPException(429, "Too many sign-in attempts. Try again in 15 minutes.")
     user = store.user_by_email(email)
     if not user:
+        store.record_auth_attempt(client_ip)
+        _password_digest(body.password, b"\\x00" * 16)
         raise HTTPException(401, "Email or password is incorrect.")
     try:
         salt = bytes.fromhex(user["password_salt"])
@@ -107,7 +115,9 @@ async def login_account(body: AccountLogin):
         raise HTTPException(500, "Stored account credentials are invalid.")
     candidate = _password_digest(body.password, salt)
     if not hmac.compare_digest(candidate, user["password_hash"]):
+        store.record_auth_attempt(client_ip)
         raise HTTPException(401, "Email or password is incorrect.")
+    store.clear_auth_attempts(client_ip)
     return _issue_session(user)
 
 
