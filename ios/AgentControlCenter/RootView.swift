@@ -1061,6 +1061,11 @@ private struct SettingsView: View {
     @State private var success = false
     @State private var health: HealthInfo?
     @State private var showKey = false
+    @State private var accountEmailInput = ""
+    @State private var accountPasswordInput = ""
+    @State private var accountBusy = false
+    @State private var accountMessage: String?
+    @State private var accountSuccess = false
     @AppStorage("appearance.mode") private var appearanceMode = "dark"
     @AppStorage("appearance.accent") private var accentChoice = 0
     @AppStorage("appearance.density") private var density = "comfortable"
@@ -1124,6 +1129,88 @@ private struct SettingsView: View {
                                 .foregroundStyle(CenterStyle.cyan)
                             }
                             Text("تُحفظ هذه الخيارات تلقائياً على هذا الجهاز.").font(.system(size: 10)).foregroundStyle(CenterStyle.muted)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+
+                    Panel {
+                        VStack(alignment: .leading, spacing: 13) {
+                            HStack(spacing: 9) {
+                                Image(systemName: "person.crop.circle.fill").foregroundStyle(CenterStyle.cyan)
+                                Text("حساب المستخدم").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                                Spacer()
+                                if api.accountEmail != nil {
+                                    StatusPill(text: "مسجل الدخول", color: CenterStyle.green)
+                                }
+                            }
+                            if let signedInEmail = api.accountEmail {
+                                Text(signedInEmail).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                                Button {
+                                    Task {
+                                        accountBusy = true
+                                        defer { accountBusy = false }
+                                        do {
+                                            try await api.logoutAccount()
+                                            accountMessage = "تم تسجيل الخروج."
+                                            accountSuccess = true
+                                        } catch {
+                                            accountMessage = error.localizedDescription
+                                            accountSuccess = false
+                                        }
+                                    }
+                                } label: {
+                                    Label(accountBusy ? "جارٍ تسجيل الخروج..." : "تسجيل الخروج", systemImage: "rectangle.portrait.and.arrow.right")
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundStyle(Color(hex: 0xFF8795))
+                                        .frame(maxWidth: .infinity).frame(height: 42)
+                                        .background(Color(hex: 0xFF8795).opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                                }
+                                .disabled(accountBusy)
+                            } else {
+                                TextField("البريد الإلكتروني", text: $accountEmailInput)
+                                    .font(.system(size: 12))
+                                    .textInputAutocapitalization(.never)
+                                    .keyboardType(.emailAddress)
+                                    .autocorrectionDisabled()
+                                    .padding(13)
+                                    .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
+                                SecureField("كلمة المرور (10 أحرف على الأقل)", text: $accountPasswordInput)
+                                    .font(.system(size: 12))
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .padding(13)
+                                    .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
+                                HStack(spacing: 9) {
+                                    Button {
+                                        Task { await accountAction(create: false) }
+                                    } label: {
+                                        Text(accountBusy ? "يرجى الانتظار..." : "تسجيل الدخول")
+                                            .font(.system(size: 11, weight: .bold))
+                                            .foregroundStyle(Color(hex: 0x07131D))
+                                            .frame(maxWidth: .infinity).frame(height: 43)
+                                            .background(CenterStyle.cyan, in: RoundedRectangle(cornerRadius: 12))
+                                    }
+                                    .disabled(accountBusy || accountEmailInput.isEmpty || accountPasswordInput.isEmpty)
+                                    Button {
+                                        Task { await accountAction(create: true) }
+                                    } label: {
+                                        Text("إنشاء حساب")
+                                            .font(.system(size: 11, weight: .bold))
+                                            .foregroundStyle(CenterStyle.cyan)
+                                            .frame(maxWidth: .infinity).frame(height: 43)
+                                            .background(CenterStyle.cyan.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                                    }
+                                    .disabled(accountBusy || accountEmailInput.isEmpty || accountPasswordInput.count < 10)
+                                }
+                                Text("إنشاء الحساب لأول مرة يتطلب مفتاح إدارة الخادم في حقل مفتاح الوصول أدناه. بعد الإنشاء، تقدر تسجل الدخول برقمك السري، وتبقى الجلسة محفوظة بأمان في Keychain.")
+                                    .font(.system(size: 10)).foregroundStyle(CenterStyle.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            if let accountMessage {
+                                Text(accountMessage)
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(accountSuccess ? CenterStyle.green : Color(hex: 0xFF8795))
+                            }
                         }
                     }
                     .padding(.horizontal, 20)
@@ -1277,6 +1364,23 @@ private struct SettingsView: View {
         }
     }
 
+
+    private func accountAction(create: Bool) async {
+        accountBusy = true
+        defer { accountBusy = false }
+        do {
+            if create {
+                try await api.registerAccount(email: accountEmailInput, password: accountPasswordInput)
+            }
+            try await api.loginAccount(email: accountEmailInput, password: accountPasswordInput)
+            accountPasswordInput = ""
+            accountMessage = create ? "تم إنشاء الحساب وتسجيل الدخول بنجاح." : "تم تسجيل الدخول بنجاح."
+            accountSuccess = true
+        } catch {
+            accountMessage = error.localizedDescription
+            accountSuccess = false
+        }
+    }
 
     private func integrationRow(_ title: String, detail: String, enabled: Bool) -> some View {
         HStack(spacing: 10) {
