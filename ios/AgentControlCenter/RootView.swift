@@ -1087,9 +1087,9 @@ private struct SettingsView: View {
                             HStack {
                                 Group {
                                     if showKey {
-                                        TextField("AGENT_API_KEY (اختياري)", text: $api.apiKey)
+                                        TextField("AGENT_API_KEY", text: $api.apiKey)
                                     } else {
-                                        SecureField("AGENT_API_KEY (اختياري)", text: $api.apiKey)
+                                        SecureField("AGENT_API_KEY", text: $api.apiKey)
                                     }
                                 }
                                 .font(.system(size: 12, design: .monospaced))
@@ -1103,7 +1103,7 @@ private struct SettingsView: View {
                             }
                             .padding(13)
                             .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
-                            Text("هذا المفتاح مخصص للمصادقة مع خادم Agent Control Center فقط. لا تضع مفتاح OpenRouter هنا.")
+                            Text("هذا المفتاح مطلوب عند تشغيل الخادم عبر الشبكة أو عند تفعيل GitHub. انسخ قيمة AGENT_API_KEY من إعدادات الخادم؛ لا تضع مفتاح OpenRouter هنا.")
                                 .font(.system(size: 10)).foregroundStyle(CenterStyle.muted)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
