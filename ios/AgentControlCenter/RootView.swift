@@ -1111,6 +1111,31 @@ private struct SettingsView: View {
                     .padding(.horizontal, 20)
 
                     Panel {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "server.rack").foregroundStyle(CenterStyle.cyan)
+                                Text("ما عندك خادم؟").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+                            }
+                            Text("الخادم البرمجي مرفق بالمشروع، لكنه يحتاج تشغيل على كمبيوتر أو استضافة سحابية. افتح دليل الإعداد لمعرفة الخطوات وإنشاء مفتاح الوصول تلقائياً.")
+                                .font(.system(size: 10)).foregroundStyle(CenterStyle.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Link(destination: URL(string: "https://github.com/Mustafa163m/AI-AGENT-CONTROL-CENTER/blob/main/DEPLOYMENT.md")!) {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "book.closed.fill")
+                                    Text("فتح دليل تشغيل الخادم")
+                                    Spacer()
+                                    Image(systemName: "arrow.up.right")
+                                }
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(CenterStyle.cyan)
+                                .padding(12)
+                                .background(CenterStyle.cyan.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 20)
+
+                    Panel {
                         VStack(alignment: .leading, spacing: 12) {
                             HStack {
                                 SectionHeading(title: "فحص الاتصال")
@@ -1173,7 +1198,7 @@ private struct SettingsView: View {
                     }
                     .padding(.horizontal, 20)
 
-                    Text("AGENT CONTROL CENTER  •  iOS 16+")
+                    Text("AGENT CONTROL CENTER  •  v1.2.0  •  iOS 16+")
                         .font(.system(size: 9, weight: .bold, design: .rounded))
                         .tracking(1.3)
                         .foregroundStyle(CenterStyle.muted.opacity(0.8))
