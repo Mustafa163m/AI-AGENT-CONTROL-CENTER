@@ -19,7 +19,7 @@ class Settings:
     github_token: str = os.getenv("GITHUB_TOKEN", "")
     github_api_url: str = os.getenv("GITHUB_API_URL", "https://api.github.com").rstrip("/")
     database: str = os.getenv("DATABASE_PATH", "./data/agent_center.db")
-    host: str = os.getenv("HOST", "127.0.0.1")
+    host: str = os.getenv("HOST", "0.0.0.0")
     port: int = int(os.getenv("PORT", "8787"))
     concurrency: int = max(1, min(64, int(os.getenv("MAX_CONCURRENCY", "8"))))
     pool_size: int = max(1, min(5000, int(os.getenv("AGENT_POOL_SIZE", "5000"))))
