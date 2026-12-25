@@ -25,6 +25,7 @@ private extension Color {
 }
 
 private enum AppTab: String, CaseIterable {
+    case chat = "المساعد"
     case overview = "الرئيسية"
     case tasks = "المهام"
     case agents = "الوكلاء"
@@ -32,6 +33,7 @@ private enum AppTab: String, CaseIterable {
 
     var icon: String {
         switch self {
+        case .chat: return "sparkles"
         case .overview: return "square.grid.2x2.fill"
         case .tasks: return "checklist"
         case .agents: return "point.3.connected.trianglepath.dotted"
@@ -42,7 +44,7 @@ private enum AppTab: String, CaseIterable {
 
 struct RootView: View {
     @StateObject private var api = APIClient()
-    @State private var selectedTab: AppTab = .overview
+    @State private var selectedTab: AppTab = .chat
 
     var body: some View {
         ZStack {
@@ -55,6 +57,8 @@ struct RootView: View {
 
             Group {
                 switch selectedTab {
+                case .chat:
+                    ChatView()
                 case .overview:
                     DashboardView(onShowTasks: { selectedTab = .tasks })
                 case .tasks:
@@ -1173,5 +1177,473 @@ private struct SettingsView: View {
             success = false
             message = error.localizedDescription
         }
+    }
+}
+
+
+// MARK: - AI conversation and live task tracking
+
+private struct ChatMessage: Identifiable, Codable {
+    let id: String
+    let role: String
+    var content: String
+    var taskID: String?
+
+    init(id: String = UUID().uuidString, role: String, content: String, taskID: String? = nil) {
+        self.id = id
+        self.role = role
+        self.content = content
+        self.taskID = taskID
+    }
+}
+
+private struct ChatBubble: View {
+    let message: ChatMessage
+    let task: TaskItem?
+
+    private var isUser: Bool { message.role == "user" }
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 9) {
+            if !isUser {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(CenterStyle.cyan)
+                    .frame(width: 29, height: 29)
+                    .background(CenterStyle.cyan.opacity(0.12), in: Circle())
+            } else {
+                Spacer(minLength: 38)
+            }
+
+            VStack(alignment: isUser ? .trailing : .leading, spacing: 8) {
+                Text(message.content)
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(isUser ? .trailing : .leading)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if let task {
+                    TaskProgressCard(task: task)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: 310, alignment: isUser ? .trailing : .leading)
+            .background {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(isUser ? Color(hex: 0x214B63).opacity(0.92) : CenterStyle.panel)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .stroke(isUser ? CenterStyle.cyan.opacity(0.20) : Color.white.opacity(0.07), lineWidth: 1)
+                    }
+            }
+
+            if !isUser {
+                Spacer(minLength: 24)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+private struct TaskProgressCard: View {
+    let task: TaskItem
+
+    private var tint: Color { statusColor(task.status) }
+    private var label: String { statusLabel(task.status) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: task.status == "completed" ? "checkmark.circle.fill" : "bolt.circle.fill")
+                    .foregroundStyle(tint)
+                Text("تنفيذ الوكيل")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.white)
+                Spacer()
+                StatusPill(text: label, color: tint)
+            }
+            if let title = task.title {
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.78))
+                    .lineLimit(2)
+            }
+            if task.status == "queued" || task.status == "running" {
+                ProgressView()
+                    .tint(CenterStyle.cyan)
+                    .scaleEffect(x: 1, y: 0.8, anchor: .center)
+            }
+            if let error = task.error, !error.isEmpty {
+                Text(error)
+                    .font(.system(size: 10))
+                    .foregroundStyle(Color(hex: 0xFF8795))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(11)
+        .background(Color.black.opacity(0.20), in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+private struct ChatView: View {
+    @EnvironmentObject private var api: APIClient
+    @State private var messages: [ChatMessage] = {
+        guard let data = UserDefaults.standard.data(forKey: "agentCenter.chat.v1"),
+              let saved = try? JSONDecoder().decode([ChatMessage].self, from: data) else {
+            return []
+        }
+        return saved
+    }()
+    @State private var taskSnapshots: [String: TaskItem] = [:]
+    @State private var draft = ""
+    @State private var sending = false
+    @State private var connectionMessage = "جارٍ التحقق من الاتصال"
+    @FocusState private var composerFocused: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+
+            ScrollViewReader { proxy in
+                ScrollView(showsIndicators: false) {
+                    LazyVStack(spacing: 17) {
+                        if messages.isEmpty {
+                            welcomePanel
+                                .padding(.top, 25)
+                        }
+
+                        ForEach(messages) { message in
+                            ChatBubble(
+                                message: message,
+                                task: message.taskID.flatMap { taskSnapshots[$0] }
+                            )
+                            .id(message.id)
+                            .transition(.asymmetric(
+                                insertion: .move(edge: message.role == "user" ? .trailing : .leading).combined(with: .opacity),
+                                removal: .opacity
+                            ))
+                        }
+
+                        if sending {
+                            typingIndicator.id("agent-typing")
+                        }
+                    }
+                    .padding(.horizontal, 17)
+                    .padding(.top, 18)
+                    .padding(.bottom, 22)
+                }
+                .onChange(of: messages.count) { _ in
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                        if let last = messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
+                        else { proxy.scrollTo("agent-typing", anchor: .bottom) }
+                    }
+                }
+                .onChange(of: sending) { value in
+                    if value {
+                        withAnimation(.easeOut(duration: 0.20)) {
+                            proxy.scrollTo("agent-typing", anchor: .bottom)
+                        }
+                    }
+                }
+            }
+
+            composer
+        }
+        .background {
+            LinearGradient(
+                colors: [Color(hex: 0x101B30), CenterStyle.background, Color(hex: 0x080B13)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .ignoresSafeArea()
+        }
+        .environment(\.layoutDirection, .rightToLeft)
+        .task {
+            await refreshConnection()
+            await resumePendingTasks()
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 11) {
+            ZStack {
+                Circle().fill(CenterStyle.cyan.opacity(0.13)).frame(width: 44, height: 44)
+                Circle().stroke(CenterStyle.cyan.opacity(0.28), lineWidth: 1).frame(width: 44, height: 44)
+                Image(systemName: "sparkles")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(CenterStyle.cyan)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("المساعد الذكي")
+                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                HStack(spacing: 5) {
+                    Circle().fill(api.isConnected ? CenterStyle.green : CenterStyle.orange).frame(width: 6, height: 6)
+                    Text(api.isConnected ? "متصل بمنظومة الوكلاء" : connectionMessage)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(CenterStyle.muted)
+                }
+            }
+
+            Spacer()
+
+            Button {
+                Task { await refreshConnection() }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 38, height: 38)
+                    .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 13))
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) {
+                    messages = []
+                    taskSnapshots = [:]
+                    persist()
+                }
+            } label: {
+                Image(systemName: "square.and.pencil")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(CenterStyle.cyan)
+                    .frame(width: 38, height: 38)
+                    .background(CenterStyle.cyan.opacity(0.09), in: RoundedRectangle(cornerRadius: 13))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 16)
+        .padding(.bottom, 13)
+        .background(Color(hex: 0x0D1523).opacity(0.84))
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
+    }
+
+    private var welcomePanel: some View {
+        VStack(alignment: .leading, spacing: 17) {
+            ZStack {
+                Circle()
+                    .fill(RadialGradient(colors: [CenterStyle.cyan.opacity(0.25), CenterStyle.blue.opacity(0.06), .clear], center: .center, startRadius: 8, endRadius: 80))
+                    .frame(width: 160, height: 160)
+                Circle().stroke(CenterStyle.cyan.opacity(0.20), lineWidth: 1).frame(width: 104, height: 104)
+                Circle().fill(LinearGradient(colors: [CenterStyle.cyan, CenterStyle.blue, CenterStyle.purple], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 70, height: 70)
+                    .shadow(color: CenterStyle.cyan.opacity(0.24), radius: 22)
+                Image(systemName: "sparkles")
+                    .font(.system(size: 29, weight: .medium))
+                    .foregroundStyle(Color(hex: 0x071521))
+            }
+            .frame(maxWidth: .infinity)
+
+            VStack(spacing: 8) {
+                Text("أهلاً بيك، شنو ننجز اليوم؟")
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                Text("احچي وياي بشكل طبيعي، أو اكتب مهمة متعددة الخطوات. أتابع تنفيذ الوكيل وأعرض النتيجة والتقرير هنا.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(CenterStyle.muted)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(4)
+            }
+
+            HStack(spacing: 8) {
+                featureChip("محادثة مباشرة", icon: "message.fill", tint: CenterStyle.cyan)
+                featureChip("تنفيذ مهام", icon: "cpu.fill", tint: CenterStyle.purple)
+                featureChip("تقارير", icon: "doc.text.fill", tint: CenterStyle.green)
+            }
+
+            VStack(alignment: .leading, spacing: 9) {
+                Text("ابدأ برسالة")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Color.white.opacity(0.72))
+                suggestion("هلا، عرّفني بنفسك")
+                suggestion("شنو حالة الوكيل والمهام؟")
+                suggestion("راجع إمكانيات المنظومة الحالية")
+            }
+        }
+        .padding(19)
+        .background {
+            RoundedRectangle(cornerRadius: 27, style: .continuous)
+                .fill(LinearGradient(colors: [Color(hex: 0x192C42), Color(hex: 0x111B2B)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(RoundedRectangle(cornerRadius: 27).stroke(Color.white.opacity(0.08), lineWidth: 1))
+        }
+        .overlay(alignment: .topTrailing) {
+            Circle().fill(CenterStyle.cyan.opacity(0.10)).frame(width: 100, height: 100).blur(radius: 35).offset(x: 20, y: -15)
+        }
+    }
+
+    private func featureChip(_ title: String, icon: String, tint: Color) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: 10, weight: .semibold))
+            Text(title).font(.system(size: 9, weight: .semibold))
+        }
+        .foregroundStyle(tint)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 8)
+        .background(tint.opacity(0.10), in: Capsule())
+        .frame(maxWidth: .infinity)
+    }
+
+    private func suggestion(_ title: String) -> some View {
+        Button {
+            send(title)
+        } label: {
+            HStack {
+                Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(.white)
+                Spacer()
+                Image(systemName: "arrow.up.left").font(.system(size: 10, weight: .bold)).foregroundStyle(CenterStyle.cyan)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 11)
+            .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 13))
+            .overlay(RoundedRectangle(cornerRadius: 13).stroke(Color.white.opacity(0.06), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .disabled(sending)
+    }
+
+    private var typingIndicator: some View {
+        HStack {
+            HStack(spacing: 9) {
+                ProgressView().tint(CenterStyle.cyan).scaleEffect(0.75)
+                Text("المساعد يفكر...")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(CenterStyle.muted)
+            }
+            .padding(.horizontal, 15)
+            .padding(.vertical, 12)
+            .background(CenterStyle.panel, in: Capsule())
+            Spacer()
+        }
+    }
+
+    private var composer: some View {
+        HStack(alignment: .bottom, spacing: 10) {
+            TextField("اكتب رسالتك أو المهمة...", text: $draft, axis: .vertical)
+                .font(.system(size: 14))
+                .foregroundStyle(.white)
+                .lineLimit(1...4)
+                .focused($composerFocused)
+                .submitLabel(.send)
+                .onSubmit { send(nil) }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background(Color(hex: 0x172336), in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+
+            Button { send(nil) } label: {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 17, style: .continuous)
+                        .fill(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || sending ? Color.white.opacity(0.08) : CenterStyle.cyan)
+                        .frame(width: 48, height: 48)
+                    if sending {
+                        ProgressView().tint(CenterStyle.cyan)
+                    } else {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(Color(hex: 0x071521))
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || sending)
+        }
+        .padding(.horizontal, 15)
+        .padding(.top, 11)
+        .padding(.bottom, 10)
+        .background(Color(hex: 0x0D1523).opacity(0.96))
+        .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
+    }
+
+    private func send(_ override: String?) {
+        let text = (override ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !sending else { return }
+        draft = ""
+        composerFocused = false
+        Task { await submitMessage(text) }
+    }
+
+    private func submitMessage(_ text: String) async {
+        let history = messages.suffix(12).map { ChatTurn(role: $0.role, content: $0.content) }
+        withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+            messages.append(ChatMessage(role: "user", content: text))
+        }
+        persist()
+        sending = true
+        defer { sending = false }
+
+        do {
+            let response = try await api.chat(text, history: history)
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                messages.append(ChatMessage(role: "assistant", content: response.reply, taskID: response.task?.id))
+            }
+            if let task = response.task {
+                taskSnapshots[task.id] = task
+                persist()
+                Task { await monitorTask(task.id) }
+            } else {
+                persist()
+            }
+        } catch {
+            withAnimation(.easeOut(duration: 0.2)) {
+                messages.append(ChatMessage(role: "assistant", content: "تعذّر الاتصال بالمساعد: \(error.localizedDescription)\n\nتأكد من عنوان الخادم ومفتاح الوصول، وأن خدمة الوكيل تعمل."))
+            }
+            persist()
+        }
+    }
+
+    private func refreshConnection() async {
+        do {
+            _ = try await api.health()
+            connectionMessage = "الخادم جاهز"
+        } catch {
+            connectionMessage = "الخادم غير متاح"
+        }
+    }
+
+    private func resumePendingTasks() async {
+        let ids = Array(Set(messages.compactMap { $0.taskID }))
+        for id in ids {
+            Task { await monitorTask(id) }
+        }
+    }
+
+    private func monitorTask(_ taskID: String) async {
+        for _ in 0..<180 {
+            do {
+                let current = try await api.task(taskID)
+                taskSnapshots[taskID] = current
+                if current.status == "completed" {
+                    if !messages.contains(where: { $0.taskID == taskID && $0.content.hasPrefix("تقرير المهمة") }) {
+                        let report = current.result ?? "اكتملت المهمة، لكن الخادم لم يرجع نص نتيجة."
+                        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                            messages.append(ChatMessage(role: "assistant", content: "تقرير المهمة — \(current.title ?? "مهمة الوكيل")\n\n\(report)", taskID: taskID))
+                        }
+                        persist()
+                    }
+                    return
+                }
+                if current.status == "failed" || current.status == "cancelled" {
+                    if !messages.contains(where: { $0.taskID == taskID && $0.content.hasPrefix("تحديث المهمة") }) {
+                        let detail = current.error ?? (current.status == "cancelled" ? "تم إلغاء المهمة." : "تعذر إكمال المهمة.")
+                        messages.append(ChatMessage(role: "assistant", content: "تحديث المهمة: \(detail)", taskID: taskID))
+                        persist()
+                    }
+                    return
+                }
+            } catch {
+                // Transient network errors do not discard the running task.
+            }
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+        }
+    }
+
+    private func persist() {
+        guard let data = try? JSONEncoder().encode(messages) else { return }
+        UserDefaults.standard.set(data, forKey: "agentCenter.chat.v1")
     }
 }
