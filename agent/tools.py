@@ -272,28 +272,12 @@ async def github_workflow_artifacts(raw):
         "artifacts": artifacts,
     }, ensure_ascii=False)
 
-
-TOOLS = {
-    "web_search": search_web,
-    "fetch_public_page": fetch_page,
-    "github_repo_info": github_repo_info,
-    "github_create_issue": github_create_issue,
-    "github_create_branch": github_create_branch,
-    "github_write_file": github_write_file,
-    "github_open_pull_request": github_open_pull_request,
-    "github_list_releases": github_list_releases,
-    "github_list_workflow_runs": github_list_workflow_runs,
-    "github_dispatch_workflow": github_dispatch_workflow,
-    "github_get_workflow_run": github_get_workflow_run,
-}
-
-
 async def github_list_releases(raw):
     args = _github_args(raw)
     repository = _repo(args)
     limit = max(1, min(10, int(args.get("limit", 5))))
     data = await _github("GET", f"/repos/{repository}/releases", params={"per_page": limit})
-    if not data.get("available", True):
+    if isinstance(data, dict) and not data.get("available", True):
         return data["message"]
     releases = []
     for release in data:
@@ -319,7 +303,7 @@ async def github_list_workflow_runs(raw):
         path = f"/repos/{repository}/actions/workflows/{quote(workflow, safe='/')}/runs"
     limit = max(1, min(20, int(args.get("limit", 10))))
     data = await _github("GET", path, params={"per_page": limit})
-    if not data.get("available", True):
+    if isinstance(data, dict) and not data.get("available", True):
         return data["message"]
     runs = data.get("workflow_runs", [])
     return json.dumps([{
@@ -343,11 +327,13 @@ async def github_dispatch_workflow(raw):
         raise ValueError("Workflow dispatch requires workflow, ref, and an inputs object.")
     if len(ref) > 255 or any(char.isspace() for char in ref):
         raise ValueError("Provide a valid branch or tag ref.")
-    await _github(
+    result = await _github(
         "POST",
         f"/repos/{repository}/actions/workflows/{quote(workflow, safe='/')}/dispatches",
         {"ref": ref, "inputs": inputs},
     )
+    if isinstance(result, dict) and not result.get("available", True):
+        return result["message"]
     return json.dumps({
         "dispatched": True,
         "repository": repository,
@@ -367,7 +353,7 @@ async def github_get_workflow_run(raw):
     if run_id <= 0:
         raise ValueError("A positive GitHub Actions run_id is required.")
     data = await _github("GET", f"/repos/{repository}/actions/runs/{run_id}")
-    if not data.get("available", True):
+    if isinstance(data, dict) and not data.get("available", True):
         return data["message"]
     return json.dumps({
         "id": data.get("id"),
@@ -378,3 +364,19 @@ async def github_get_workflow_run(raw):
         "url": data.get("html_url"),
         "run_number": data.get("run_number"),
     }, ensure_ascii=False)
+
+
+TOOLS = {
+    "web_search": search_web,
+    "fetch_public_page": fetch_page,
+    "github_repo_info": github_repo_info,
+    "github_create_issue": github_create_issue,
+    "github_create_branch": github_create_branch,
+    "github_write_file": github_write_file,
+    "github_open_pull_request": github_open_pull_request,
+    "github_list_releases": github_list_releases,
+    "github_list_workflow_runs": github_list_workflow_runs,
+    "github_dispatch_workflow": github_dispatch_workflow,
+    "github_get_workflow_run": github_get_workflow_run,
+    "github_workflow_artifacts": github_workflow_artifacts,
+}
