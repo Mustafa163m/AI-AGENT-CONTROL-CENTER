@@ -21,6 +21,7 @@ class Store:
                 token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL,created_at TEXT NOT NULL,
                 expires_at TEXT NOT NULL,
                 FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)""")
+            c.execute("CREATE TABLE IF NOT EXISTS auth_attempts(ip TEXT NOT NULL,attempted_at TEXT NOT NULL)")
 
     def db(self):
         c=sqlite3.connect(self.path,timeout=30)
@@ -94,3 +95,20 @@ class Store:
     def revoke_session(self,token_hash):
         with self.db() as c:
             c.execute("DELETE FROM sessions WHERE token_hash=?",(token_hash,))
+
+    def user_count(self):
+        with self.db() as c:
+            return int(c.execute("SELECT COUNT(*) FROM users").fetchone()[0])
+
+    def auth_attempt_count(self,ip,since):
+        with self.db() as c:
+            c.execute("DELETE FROM auth_attempts WHERE attempted_at<?",(since,))
+            return int(c.execute("SELECT COUNT(*) FROM auth_attempts WHERE ip=? AND attempted_at>=?",(ip,since)).fetchone()[0])
+
+    def record_auth_attempt(self,ip):
+        with self.db() as c:
+            c.execute("INSERT INTO auth_attempts(ip,attempted_at) VALUES(?,?)",(ip,now()))
+
+    def clear_auth_attempts(self,ip):
+        with self.db() as c:
+            c.execute("DELETE FROM auth_attempts WHERE ip=?",(ip,))
