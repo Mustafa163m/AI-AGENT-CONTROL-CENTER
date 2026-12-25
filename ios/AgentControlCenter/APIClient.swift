@@ -55,6 +55,11 @@ private struct AccountSessionResponse: Decodable {
     let user: AccountInfo
 }
 
+private struct AccountRegisterResponse: Decodable {
+    let created: Bool
+    let user: AccountInfo
+}
+
 struct ChatTurn: Codable {
     let role: String
     let content: String
@@ -201,7 +206,7 @@ final class APIClient: ObservableObject {
     func registerAccount(email: String, password: String) async throws {
         let payload = ["email": email, "password": password]
         let data = try JSONSerialization.data(withJSONObject: payload)
-        let _: [String: Bool] = try await request("/api/auth/register", method: "POST", body: data)
+        let _: AccountRegisterResponse = try await request("/api/auth/register", method: "POST", body: data)
     }
 
     func loginAccount(email: String, password: String) async throws {
