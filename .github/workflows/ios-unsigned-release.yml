@@ -37,17 +37,45 @@ jobs:
         run: |
           set -euo pipefail
           DEVICE_ID=$(python3 - <<'PY'
-          import json, subprocess
-          data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"], timeout=45))
+          import json, subprocess, time
+          command = ["xcrun", "simctl", "list", "devices", "available", "-j"]
+          last_error = None
+          data = None
+          for attempt in range(3):
+              try:
+                  raw = subprocess.check_output(command, timeout=180, stderr=subprocess.STDOUT)
+                  data = json.loads(raw)
+                  break
+              except (subprocess.TimeoutExpired, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
+                  last_error = exc
+                  print(f"Simulator discovery attempt {attempt + 1}/3 failed: {exc}", flush=True)
+                  time.sleep(8)
+          if data is None:
+              raise SystemExit(f"Unable to enumerate iPhone simulators after retries: {last_error}")
           devices = [
               device
-              for group in data["devices"].values()
+              for group in data.get("devices", {}).values()
               for device in group
               if device.get("isAvailable") and device.get("name", "").startswith("iPhone")
           ]
           if not devices:
-              raise SystemExit("No available iPhone simulator runtime was found.")
-          print(devices[0]["udid"])
+              runtimes = json.loads(subprocess.check_output(
+                  ["xcrun", "simctl", "list", "runtimes", "-j"], timeout=90
+              ))
+              ios = next((runtime for runtime in runtimes.get("runtimes", [])
+                          if runtime.get("isAvailable") and runtime.get("name", "").startswith("iOS ")), None)
+              if not ios:
+                  raise SystemExit("Xcode has no available iOS Simulator runtime.")
+              device_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-16"
+              created = subprocess.check_output(
+                  ["xcrun", "simctl", "create", "AgentCenter-CI-iPhone", device_type, ios["identifier"]],
+                  timeout=120, text=True
+              ).strip()
+              print(f"Created CI simulator {created} using {ios['name']}", flush=True)
+              print(created)
+          else:
+              devices.sort(key=lambda item: ("iPhone 16" not in item.get("name", ""), item.get("name", "")))
+              print(devices[0]["udid"])
           PY
           )
           echo "device_id=$DEVICE_ID" >> "$GITHUB_OUTPUT"
@@ -203,7 +231,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish IPA and ZIP to GitHub Release
+      - name: Publish standalone IPA to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
