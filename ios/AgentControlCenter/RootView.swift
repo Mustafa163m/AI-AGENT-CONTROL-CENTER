@@ -171,12 +171,20 @@ private struct Panel<Content: View>: View {
         self.content = content()
     }
 
+    private var panelPadding: CGFloat {
+        UserDefaults.standard.string(forKey: "appearance.density") == "compact" ? 12 : 16
+    }
+
+    private var panelRadius: CGFloat {
+        UserDefaults.standard.string(forKey: "appearance.density") == "compact" ? 18 : 22
+    }
+
     var body: some View {
         content
-            .padding(16)
+            .padding(panelPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                RoundedRectangle(cornerRadius: panelRadius, style: .continuous)
                     .fill(
                         LinearGradient(
                             colors: [CenterStyle.panelLight.opacity(0.82), CenterStyle.panel.opacity(0.92)],
@@ -186,7 +194,7 @@ private struct Panel<Content: View>: View {
                     )
                     .overlay {
                         RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .stroke(Color.white.opacity(0.075), lineWidth: 1)
+                             .stroke(Color.white.opacity(0.075), lineWidth: 1)
                     }
             }
     }
@@ -1055,6 +1063,8 @@ private struct SettingsView: View {
     @State private var showKey = false
     @AppStorage("appearance.mode") private var appearanceMode = "dark"
     @AppStorage("appearance.accent") private var accentChoice = 0
+    @AppStorage("appearance.density") private var density = "comfortable"
+    @AppStorage("appearance.textScale") private var textScale = 1.0
 
     private var isLocalhost: Bool {
         let value = api.baseURL.lowercased()
@@ -1090,7 +1100,30 @@ private struct SettingsView: View {
                                 }
                                 Spacer()
                             }
-                            Text("يُحفظ اختيارك تلقائياً على هذا الجهاز.").font(.system(size: 10)).foregroundStyle(CenterStyle.muted)
+                            Text("كثافة البطاقات").font(.system(size: 11, weight: .semibold)).foregroundStyle(CenterStyle.muted)
+                            Picker("كثافة البطاقات", selection: $density) {
+                                Text("مريحة").tag("comfortable")
+                                Text("مضغوطة").tag("compact")
+                            }.pickerStyle(.segmented)
+                            HStack {
+                                Text("حجم نص المحادثة").font(.system(size: 11, weight: .semibold)).foregroundStyle(CenterStyle.muted)
+                                Spacer()
+                                Text("\(Int(textScale * 100))٪").font(.system(size: 10, weight: .bold, design: .rounded)).foregroundStyle(CenterStyle.cyan)
+                            }
+                            Slider(value: $textScale, in: 0.9...1.25, step: 0.05).tint(CenterStyle.cyan)
+                            HStack {
+                                Text("إعادة ضبط التخصيص").font(.system(size: 11, weight: .semibold)).foregroundStyle(CenterStyle.muted)
+                                Spacer()
+                                Button("افتراضي") {
+                                    appearanceMode = "dark"
+                                    accentChoice = 0
+                                    density = "comfortable"
+                                    textScale = 1.0
+                                }
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(CenterStyle.cyan)
+                            }
+                            Text("تُحفظ هذه الخيارات تلقائياً على هذا الجهاز.").font(.system(size: 10)).foregroundStyle(CenterStyle.muted)
                         }
                     }
                     .padding(.horizontal, 20)
@@ -1297,6 +1330,7 @@ private struct ChatMessage: Identifiable, Codable {
 private struct ChatBubble: View {
     let message: ChatMessage
     let task: TaskItem?
+    @AppStorage("appearance.textScale") private var textScale = 1.0
 
     private var isUser: Bool { message.role == "user" }
 
@@ -1314,7 +1348,7 @@ private struct ChatBubble: View {
 
             VStack(alignment: isUser ? .trailing : .leading, spacing: 8) {
                 Text((try? AttributedString(markdown: message.content)) ?? AttributedString(message.content))
-                    .font(.system(size: 14, weight: .regular))
+                    .font(.system(size: 14 * textScale, weight: .regular))
                     .foregroundStyle(.white)
                     .multilineTextAlignment(isUser ? .trailing : .leading)
                     .textSelection(.enabled)
