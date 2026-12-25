@@ -15,12 +15,12 @@ Native SwiftUI iPhone client for the Agent Control Center backend (minimum iOS 1
 
 ## Unsigned IPA release
 
-The GitHub Actions workflow **Build, launch-test, and publish unsigned iPhone IPA** first builds and launches the app in an iPhone Simulator, then builds an arm64 iPhoneOS app and verifies the executable and IPA bundle before publishing. The IPA is intentionally unsigned.
+The GitHub Actions workflow **Build, launch-test, and publish unsigned iPhone IPA** first builds and launches the app in an iPhone Simulator, then builds an arm64 iPhoneOS app and verifies the executable and IPA bundle before publishing. The workflow also stores a simulator screenshot as a separate validation artifact. The IPA is intentionally unsigned.
 
 The repository now includes a committed Xcode project at `ios/AgentControlCenter.xcodeproj`, so the release workflow no longer needs to install XcodeGen or generate a project at run time.
 
 1. Open the repository Actions tab.
-2. Select **Build unsigned iOS IPA and publish release**.
+2. Select **Build, launch-test, and publish unsigned iPhone IPA**.
 3. Choose **Run workflow**, or push a change under `ios/`.
 4. When the run succeeds, download `AgentControlCenter-unsigned.ipa` from the GitHub Release.
 
