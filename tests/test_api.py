@@ -1,5 +1,7 @@
+from types import SimpleNamespace
 from fastapi.testclient import TestClient
 from agent.api import app, engine
+import agent.api as api_module
 
 
 def test_health_endpoint():
@@ -17,6 +19,9 @@ def test_chat_endpoint_answers_greeting(monkeypatch):
         return '{"intent":"chat","reply":"هلا بيك! شنو نشتغل اليوم؟","title":""}'
 
     monkeypatch.setattr(engine.llm, "ask", fake_ask)
+    monkeypatch.setattr(api_module, "settings", SimpleNamespace(
+        api_key="test-model-key", host="127.0.0.1", github_token="", auth=""
+    ))
     with TestClient(app) as client:
         response = client.post("/api/chat", json={"message": "هلا", "history": []})
     assert response.status_code == 200
