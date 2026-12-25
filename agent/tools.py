@@ -205,33 +205,6 @@ async def github_open_pull_request(raw):
     }, ensure_ascii=False)
 
 
-async def github_dispatch_workflow(raw):
-    args = _github_args(raw)
-    repository = _repo(args)
-    workflow = str(args.get("workflow") or args.get("workflow_id") or "").strip()
-    ref = str(args.get("ref") or "main").strip()
-    inputs = args.get("inputs") or {}
-    if not workflow or "/" in workflow or ".." in workflow or not ref:
-        raise ValueError("Provide a workflow filename (for example build.yml) or numeric workflow ID, and a branch ref.")
-    if not isinstance(inputs, dict):
-        raise ValueError("workflow inputs must be a JSON object.")
-    result = await _github(
-        "POST",
-        f"/repos/{repository}/actions/workflows/{quote(workflow, safe='')}/dispatches",
-        {"ref": ref, "inputs": inputs},
-    )
-    if not result.get("available", True):
-        return result["message"]
-    return json.dumps({
-        "dispatched": True,
-        "repository": repository,
-        "workflow": workflow,
-        "ref": ref,
-        "message": "GitHub accepted the workflow dispatch. Query github_workflow_runs to track completion.",
-        "runs_url": f"https://github.com/{repository}/actions",
-    }, ensure_ascii=False)
-
-
 async def github_workflow_runs(raw):
     args = _github_args(raw)
     repository = _repo(args)
