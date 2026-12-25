@@ -1,0 +1,193 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+		C10000000000000000000001 /* AgentControlCenterApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000001; };
+		C10000000000000000000002 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000002; };
+		C10000000000000000000003 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000003; };
+
+		B10000000000000000000001 /* AgentControlCenterApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentControlCenterApp.swift; sourceTree = "<group>"; };
+		B10000000000000000000002 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
+		B10000000000000000000003 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		B10000000000000000000004 /* AgentControlCenter.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AgentControlCenter.app; sourceTree = BUILT_PRODUCTS_DIR; };
+
+		D10000000000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C10000000000000000000001,
+				C10000000000000000000002,
+				C10000000000000000000003,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D10000000000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D10000000000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+
+		E10000000000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				E10000000000000000000002,
+				E10000000000000000000003,
+			);
+			sourceTree = "<group>";
+		};
+		E10000000000000000000002 /* AgentControlCenter */ = {
+			isa = PBXGroup;
+			path = AgentControlCenter;
+			sourceTree = "<group>";
+			children = (
+				B10000000000000000000001,
+				B10000000000000000000002,
+				B10000000000000000000003,
+			);
+		};
+		E10000000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			name = Products;
+			sourceTree = "<group>";
+			children = (
+				B10000000000000000000004,
+			);
+		};
+
+		F10000000000000000000001 /* AgentControlCenter */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000007;
+			buildPhases = (
+				D10000000000000000000001,
+				D10000000000000000000002,
+				D10000000000000000000003,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = AgentControlCenter;
+			productName = AgentControlCenter;
+			productReference = B10000000000000000000004;
+			productType = "com.apple.product-type.application";
+		};
+
+		F10000000000000000000002 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 1640;
+				TargetAttributes = {
+					F10000000000000000000001 = {
+						CreatedOnToolsVersion = 16.4;
+					};
+				};
+			};
+			buildConfigurationList = A10000000000000000000005;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = E10000000000000000000001;
+			productRefGroup = E10000000000000000000003;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				F10000000000000000000001,
+			);
+		};
+
+		A10000000000000000000001 /* Debug project */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.9;
+			};
+			name = Debug;
+		};
+		A10000000000000000000002 /* Release project */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.9;
+			};
+			name = Release;
+		};
+		A10000000000000000000003 /* Debug target */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGNING_ALLOWED = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Agent Center";
+				INFOPLIST_KEY_CFBundleShortVersionString = "1.0.0";
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mustafa163m.agentcontrolcenter;
+				PRODUCT_NAME = AgentControlCenter;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		A10000000000000000000004 /* Release target */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGNING_ALLOWED = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Agent Center";
+				INFOPLIST_KEY_CFBundleShortVersionString = "1.0.0";
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mustafa163m.agentcontrolcenter;
+				PRODUCT_NAME = AgentControlCenter;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+
+		A10000000000000000000005 /* Project build configuration list */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000001,
+				A10000000000000000000002,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A10000000000000000000007 /* Target build configuration list */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000003,
+				A10000000000000000000004,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+	};
+	rootObject = F10000000000000000000002;
+}
