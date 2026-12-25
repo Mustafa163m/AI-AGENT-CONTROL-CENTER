@@ -6,6 +6,8 @@ on:
     paths:
       - "agent/**"
       - "ios/**"
+      - ".github/workflows/ios-unsigned-release.yml"
+      - ".github/workflows/tests.yml"
       - "scripts/**"
       - "docs/**"
       - "Dockerfile"
