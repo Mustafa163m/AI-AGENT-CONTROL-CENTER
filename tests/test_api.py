@@ -70,3 +70,40 @@ def test_github_actions_tools_are_registered():
     assert "github_get_workflow_run" in TOOLS
     assert "github_workflow_artifacts" in TOOLS
     assert "github_wait_workflow_run" in TOOLS
+
+
+def test_github_workflow_wait_returns_artifact_links(monkeypatch):
+    import json
+    import asyncio
+    from agent import tools
+
+    async def fake_github(method, endpoint, payload=None, params=None):
+        if endpoint.endswith("/actions/runs/42"):
+            return {
+                "id": 42,
+                "name": "Build iPhone app",
+                "status": "completed",
+                "conclusion": "success",
+                "html_url": "https://github.com/example/repo/actions/runs/42",
+            }
+        if endpoint.endswith("/actions/runs/42/artifacts"):
+            return {
+                "artifacts": [{
+                    "name": "iPhone IPA",
+                    "size_in_bytes": 900000,
+                    "expired": False,
+                }]
+            }
+        raise AssertionError(f"Unexpected GitHub API endpoint: {endpoint}")
+
+    monkeypatch.setattr(tools, "_github", fake_github)
+    result = asyncio.run(tools.github_wait_workflow_run(json.dumps({
+        "repository": "example/repo",
+        "run_id": 42,
+        "wait_seconds": 0,
+    })))
+    data = json.loads(result)
+    assert data["status"] == "completed"
+    assert data["conclusion"] == "success"
+    assert data["artifacts"][0]["name"] == "iPhone IPA"
+    assert data["artifacts"][0]["download_page_url"].endswith("/actions/runs/42/artifacts")
