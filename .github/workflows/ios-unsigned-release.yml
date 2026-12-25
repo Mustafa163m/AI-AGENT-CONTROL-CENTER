@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build-unsigned-ipa:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 50
     steps:
       - name: Checkout source
@@ -26,6 +26,8 @@ jobs:
       - name: Verify Xcode project and target
         run: |
           set -euo pipefail
+          sw_vers
+          xcodebuild -version
           test -f ios/AgentControlCenter.xcodeproj/project.pbxproj
           xcodebuild -version
           xcodebuild -list -project ios/AgentControlCenter.xcodeproj
