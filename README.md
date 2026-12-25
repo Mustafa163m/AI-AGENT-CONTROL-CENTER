@@ -11,7 +11,7 @@ Self-hosted lead-agent orchestration with specialist delegation, persistent task
 - MCP stdio tools for Claude Desktop.
 - Optional Tavily web search and bounded public-page retrieval.
 - Conversational `/api/chat` endpoint that answers greetings and ordinary questions, or queues multi-step work.
-- Optional GitHub integration for repository inspection, branch creation, text-file commits, issues, and pull requests.
+- Optional GitHub integration for repository inspection, branch creation, text-file commits, issues, pull requests, workflow dispatch/status, release assets, and Actions artifact links.
 
 Important: 5,000 is the logical pool size, not 5,000 separate model processes or concurrent inference sessions. Actual model calls are capped by MAX_CONCURRENCY and provider quotas. Free model availability depends on provider offerings and limits.
 
@@ -43,7 +43,7 @@ See .env.example. Key settings:
 - AGENT_POOL_SIZE: logical identities, 1–5000.
 - MAX_CONCURRENCY: simultaneous inference requests, 1–64.
 - AGENT_API_KEY: optional API authentication for mobile/backend calls.
-- GITHUB_TOKEN: optional fine-grained GitHub token with only the repository permissions you need (Metadata read, Contents read/write, Issues read/write, Pull requests read/write).
+- GITHUB_TOKEN: optional fine-grained GitHub token with only the repository permissions you need (Metadata read, Contents read/write, Issues read/write, Pull requests read/write, Actions read/write if you want the agent to start workflows).
 - ENABLE_WEB_SEARCH=true and TAVILY_API_KEY: optional web search.
 
 The mobile chat sends conversation messages to `/api/chat`. Multi-step requests become tracked tasks; the iOS client polls task state and displays the final report. Actual work is limited to configured integrations. Video generation is not included until a supported video provider is connected; a written concept or storyboard must never be presented as a rendered video.
