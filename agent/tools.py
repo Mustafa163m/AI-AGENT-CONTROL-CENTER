@@ -200,6 +200,79 @@ async def github_open_pull_request(raw):
     }, ensure_ascii=False)
 
 
+async def github_dispatch_workflow(raw):
+    args = _github_args(raw)
+    repository = _repo(args)
+    workflow = str(args.get("workflow") or args.get("workflow_id") or "").strip()
+    ref = str(args.get("ref") or "main").strip()
+    inputs = args.get("inputs") or {}
+    if not workflow or "/" in workflow or ".." in workflow or not ref:
+        raise ValueError("Provide a workflow filename (for example build.yml) or numeric workflow ID, and a branch ref.")
+    if not isinstance(inputs, dict):
+        raise ValueError("workflow inputs must be a JSON object.")
+    result = await _github(
+        "POST",
+        f"/repos/{repository}/actions/workflows/{quote(workflow, safe='')}/dispatches",
+        {"ref": ref, "inputs": inputs},
+    )
+    if not result.get("available", True):
+        return result["message"]
+    return json.dumps({
+        "dispatched": True,
+        "repository": repository,
+        "workflow": workflow,
+        "ref": ref,
+        "message": "GitHub accepted the workflow dispatch. Query github_workflow_runs to track completion.",
+        "runs_url": f"https://github.com/{repository}/actions",
+    }, ensure_ascii=False)
+
+
+async def github_workflow_runs(raw):
+    args = _github_args(raw)
+    repository = _repo(args)
+    limit = max(1, min(20, int(args.get("limit", 10))))
+    data = await _github("GET", f"/repos/{repository}/actions/runs", params={"per_page": limit})
+    if not data.get("available", True):
+        return data["message"]
+    runs = []
+    for item in data.get("workflow_runs", [])[:limit]:
+        runs.append({
+            "id": item.get("id"),
+            "name": item.get("name"),
+            "display_title": item.get("display_title"),
+            "status": item.get("status"),
+            "conclusion": item.get("conclusion"),
+            "html_url": item.get("html_url"),
+            "created_at": item.get("created_at"),
+            "updated_at": item.get("updated_at"),
+        })
+    return json.dumps({"repository": repository, "runs": runs}, ensure_ascii=False)
+
+
+async def github_workflow_artifacts(raw):
+    args = _github_args(raw)
+    repository = _repo(args)
+    run_id = str(args.get("run_id", "")).strip()
+    if not run_id.isdigit():
+        raise ValueError("run_id must be the numeric GitHub Actions run ID.")
+    data = await _github("GET", f"/repos/{repository}/actions/runs/{run_id}/artifacts")
+    if not data.get("available", True):
+        return data["message"]
+    artifacts = []
+    for item in data.get("artifacts", []):
+        artifacts.append({
+            "name": item.get("name"),
+            "size_in_bytes": item.get("size_in_bytes"),
+            "expired": item.get("expired"),
+            "archive_download_url": item.get("archive_download_url"),
+        })
+    return json.dumps({
+        "repository": repository,
+        "run_id": int(run_id),
+        "artifacts": artifacts,
+    }, ensure_ascii=False)
+
+
 TOOLS = {
     "web_search": search_web,
     "fetch_public_page": fetch_page,
