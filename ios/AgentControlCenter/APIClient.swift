@@ -33,11 +33,20 @@ struct TaskEvent: Codable, Identifiable {
     let detail: String
 }
 
+struct HealthFeatures: Codable {
+    let chat: Bool?
+    let task_orchestration: Bool?
+    let web_search: Bool?
+    let github: Bool?
+    let video_generation: Bool?
+}
+
 struct HealthInfo: Codable {
     let ok: Bool
     let pool_size: Int?
     let max_concurrency: Int?
     let model: String?
+    let features: HealthFeatures?
 }
 
 struct AgentPage: Codable {
@@ -85,7 +94,7 @@ final class APIClient: ObservableObject {
     @Published private(set) var lastChecked: Date?
 
     init() {
-        baseURL = UserDefaults.standard.string(forKey: "serverURL") ?? "http://127.0.0.1:8787"
+        baseURL = UserDefaults.standard.string(forKey: "serverURL") ?? ""
         apiKey = UserDefaults.standard.string(forKey: "serverKey") ?? ""
     }
 
