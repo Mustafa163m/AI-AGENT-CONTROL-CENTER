@@ -725,7 +725,7 @@ private struct CreateTaskSheet: View {
             _ = try await api.submit(cleanPrompt, title: finalTitle.isEmpty ? String(cleanPrompt.prefix(80)) : finalTitle, maxSteps: Int(maxSteps))
             onCreated()
             dismiss()
-        } catch { error = error.localizedDescription }
+        } catch { self.error = error.localizedDescription }
     }
 }
 
@@ -1011,7 +1011,7 @@ private struct AgentsView: View {
             page = next
             agents.append(contentsOf: next.agents)
             error = nil
-        } catch { error = error.localizedDescription }
+        } catch { self.error = error.localizedDescription }
     }
 
     private func roleLabel(_ role: String) -> String {
