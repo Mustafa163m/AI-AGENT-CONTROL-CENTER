@@ -11,6 +11,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: ios-unsigned-release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-unsigned-ipa:
     runs-on: macos-15
@@ -49,6 +53,7 @@ jobs:
           fi
           EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$APP_PATH/Info.plist")
           BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP_PATH/Info.plist")
+          APP_VERSION=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP_PATH/Info.plist")
           if [[ ! -f "$APP_PATH/$EXECUTABLE" || "$BUNDLE_ID" != "com.mustafa163m.agentcontrolcenter" ]]; then
             echo "::error::The app bundle is incomplete or has an unexpected bundle identifier."
             exit 1
@@ -70,7 +75,9 @@ jobs:
           unzip -Z1 dist/ios/AgentControlCenter-unsigned.ipa | grep -q '^Payload/AgentControlCenter.app/Info.plist$'
           echo "Unsigned iOS IPA created: $(du -h dist/ios/AgentControlCenter-unsigned.ipa | awk '{print $1}')"
           echo "Bundle ID: $BUNDLE_ID"
+          echo "App version: $APP_VERSION"
           echo "Signing disabled: CODE_SIGNING_ALLOWED=NO"
+          echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
 
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
@@ -85,9 +92,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="ios-unsigned-v1.0.0-build-${GITHUB_RUN_NUMBER}"
+          TAG="ios-unsigned-v${APP_VERSION}-build-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" dist/ios/AgentControlCenter-unsigned.ipa \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Agent Control Center iOS v1.0.0 — Unsigned build ${GITHUB_RUN_NUMBER}" \
+            --title "Agent Control Center iOS v${APP_VERSION} — Unsigned build ${GITHUB_RUN_NUMBER}" \
             --notes "Unsigned iOS device IPA. This package is not signed and cannot be installed directly as-is. Re-sign it with an appropriate Apple certificate and matching provisioning profile before installation. The backend service must be hosted separately and configured in app settings."
           echo "Published release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG"
