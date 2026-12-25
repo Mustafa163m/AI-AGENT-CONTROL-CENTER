@@ -208,4 +208,100 @@ TOOLS = {
     "github_create_branch": github_create_branch,
     "github_write_file": github_write_file,
     "github_open_pull_request": github_open_pull_request,
+    "github_list_releases": github_list_releases,
+    "github_list_workflow_runs": github_list_workflow_runs,
+    "github_dispatch_workflow": github_dispatch_workflow,
+    "github_get_workflow_run": github_get_workflow_run,
 }
+
+
+async def github_list_releases(raw):
+    args = _github_args(raw)
+    repository = _repo(args)
+    limit = max(1, min(10, int(args.get("limit", 5))))
+    data = await _github("GET", f"/repos/{repository}/releases", params={"per_page": limit})
+    if not data.get("available", True):
+        return data["message"]
+    releases = []
+    for release in data:
+        releases.append({
+            "tag": release.get("tag_name"),
+            "name": release.get("name"),
+            "url": release.get("html_url"),
+            "assets": [{
+                "name": asset.get("name"),
+                "download_url": asset.get("browser_download_url"),
+                "size": asset.get("size"),
+            } for asset in release.get("assets", [])],
+        })
+    return json.dumps(releases, ensure_ascii=False)
+
+
+async def github_list_workflow_runs(raw):
+    args = _github_args(raw)
+    repository = _repo(args)
+    workflow = str(args.get("workflow", "")).strip()
+    path = f"/repos/{repository}/actions/runs"
+    if workflow:
+        path = f"/repos/{repository}/actions/workflows/{quote(workflow, safe='/')}/runs"
+    limit = max(1, min(20, int(args.get("limit", 10))))
+    data = await _github("GET", path, params={"per_page": limit})
+    if not data.get("available", True):
+        return data["message"]
+    runs = data.get("workflow_runs", [])
+    return json.dumps([{
+        "id": run.get("id"),
+        "name": run.get("name"),
+        "status": run.get("status"),
+        "conclusion": run.get("conclusion"),
+        "branch": run.get("head_branch"),
+        "commit": run.get("head_sha"),
+        "url": run.get("html_url"),
+    } for run in runs], ensure_ascii=False)
+
+
+async def github_dispatch_workflow(raw):
+    args = _github_args(raw)
+    repository = _repo(args)
+    workflow = str(args.get("workflow", "")).strip()
+    ref = str(args.get("ref", "")).strip()
+    inputs = args.get("inputs", {})
+    if not workflow or not ref or not isinstance(inputs, dict):
+        raise ValueError("Workflow dispatch requires workflow, ref, and an inputs object.")
+    if len(ref) > 255 or any(char.isspace() for char in ref):
+        raise ValueError("Provide a valid branch or tag ref.")
+    await _github(
+        "POST",
+        f"/repos/{repository}/actions/workflows/{quote(workflow, safe='/')}/dispatches",
+        {"ref": ref, "inputs": inputs},
+    )
+    return json.dumps({
+        "dispatched": True,
+        "repository": repository,
+        "workflow": workflow,
+        "ref": ref,
+        "next_step": "List workflow runs to capture the run ID and monitor its status.",
+    }, ensure_ascii=False)
+
+
+async def github_get_workflow_run(raw):
+    args = _github_args(raw)
+    repository = _repo(args)
+    try:
+        run_id = int(args.get("run_id", 0))
+    except (TypeError, ValueError):
+        run_id = 0
+    if run_id <= 0:
+        raise ValueError("A positive GitHub Actions run_id is required.")
+    data = await _github("GET", f"/repos/{repository}/actions/runs/{run_id}")
+    if not data.get("available", True):
+        return data["message"]
+    return json.dumps({
+        "id": data.get("id"),
+        "name": data.get("name"),
+        "status": data.get("status"),
+        "conclusion": data.get("conclusion"),
+        "branch": data.get("head_branch"),
+        "url": data.get("html_url"),
+        "run_number": data.get("run_number"),
+    }, ensure_ascii=False)
