@@ -1048,6 +1048,7 @@ private struct SettingsView: View {
     @State private var testing = false
     @State private var message: String?
     @State private var success = false
+    @State private var health: HealthInfo?
     @State private var showKey = false
 
     private var isLocalhost: Bool {
@@ -1141,6 +1142,24 @@ private struct SettingsView: View {
                     }
                     .padding(.horizontal, 20)
 
+
+                    Panel {
+                        VStack(alignment: .leading, spacing: 12) {
+                            SectionHeading(title: "الخدمات المتاحة")
+                            if let features = health?.features {
+                                integrationRow("المحادثة الذكية", detail: "نموذج الذكاء الاصطناعي على الخادم", enabled: features.chat ?? false)
+                                integrationRow("تنفيذ المهام", detail: "توزيع المهام ومتابعة نتائجها", enabled: features.task_orchestration ?? false)
+                                integrationRow("بحث الويب", detail: "يتطلب إعداد Tavily على الخادم", enabled: features.web_search ?? false)
+                                integrationRow("GitHub", detail: "يتطلب GITHUB_TOKEN على الخادم", enabled: features.github ?? false)
+                                integrationRow("إنشاء الفيديو", detail: "لا يوجد مزود فيديو متصل حالياً", enabled: features.video_generation ?? false)
+                            } else {
+                                Text("اختبر الاتصال بالخادم حتى تظهر الخدمات المفعّلة فعلياً.")
+                                    .font(.system(size: 11)).foregroundStyle(CenterStyle.muted)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 20)
+
                     Panel {
                         VStack(alignment: .leading, spacing: 9) {
                             HStack(spacing: 8) {
@@ -1166,13 +1185,32 @@ private struct SettingsView: View {
         }
     }
 
+
+    private func integrationRow(_ title: String, detail: String, enabled: Bool) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: enabled ? "checkmark.circle.fill" : "minus.circle")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(enabled ? CenterStyle.green : CenterStyle.orange)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                Text(detail).font(.system(size: 9)).foregroundStyle(CenterStyle.muted)
+            }
+            Spacer()
+            Text(enabled ? "مفعّل" : "غير متاح")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(enabled ? CenterStyle.green : CenterStyle.orange)
+        }
+        .padding(.vertical, 3)
+    }
+
     private func testConnection() async {
         testing = true
         defer { testing = false }
         do {
-            let health = try await api.health()
-            success = health.ok
-            message = health.ok ? "تم الاتصال بنجاح • \(health.model ?? "الخادم جاهز")" : "الخادم لم يؤكد جاهزيته."
+            let currentHealth = try await api.health()
+            health = currentHealth
+            success = currentHealth.ok
+            message = currentHealth.ok ? "تم الاتصال بنجاح • \(currentHealth.model ?? "الخادم جاهز")" : "الخادم لم يؤكد جاهزيته."
         } catch {
             success = false
             message = error.localizedDescription
