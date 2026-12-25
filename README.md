@@ -54,6 +54,10 @@ There is no universal access to every app or authenticated website. Each integra
 
 This is a functional initial foundation requiring local installation and configuration. It is not a hosted always-on service and does not guarantee paid-model performance for free.
 
+## Version 1.2.0 — backend + iPhone package
+
+The backend service is part of this repository and can be started with `bash scripts/setup-backend.sh` on a computer with Docker. It securely prompts for the OpenRouter key, generates `AGENT_API_KEY`, starts the FastAPI service, and checks its health. Then follow [DEPLOYMENT.md](DEPLOYMENT.md) to connect the iPhone on the same Wi-Fi or deploy the container to a persistent HTTPS host. A release ZIP contains both the iOS project and the backend source; it does not itself host a cloud server.
+
 ## Native iPhone app
 
 A native SwiftUI iOS client is included in `ios/`. It provides an AI chat-first home screen, task progress and final reports, dashboard, task history, agent list, and server settings. See [ios/README.md](ios/README.md) for Xcode build and signing steps.
