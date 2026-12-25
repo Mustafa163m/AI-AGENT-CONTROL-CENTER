@@ -366,6 +366,63 @@ async def github_get_workflow_run(raw):
     }, ensure_ascii=False)
 
 
+async def github_wait_workflow_run(raw):
+    """Wait a bounded time for an Actions run, then return run and artifact links."""
+    import asyncio
+
+    args = _github_args(raw)
+    repository = _repo(args)
+    try:
+        run_id = int(args.get("run_id", 0))
+        wait_seconds = max(0, min(900, int(args.get("wait_seconds", 120))))
+        poll_seconds = max(5, min(30, int(args.get("poll_seconds", 10))))
+    except (TypeError, ValueError):
+        raise ValueError("run_id, wait_seconds, and poll_seconds must be integers.")
+    if run_id <= 0:
+        raise ValueError("A positive GitHub Actions run_id is required.")
+
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + wait_seconds
+    while True:
+        run = await _github("GET", f"/repos/{repository}/actions/runs/{run_id}")
+        if isinstance(run, dict) and not run.get("available", True):
+            return run["message"]
+        status = run.get("status")
+        if status == "completed" or loop.time() >= deadline:
+            artifacts = []
+            if status == "completed":
+                data = await _github(
+                    "GET", f"/repos/{repository}/actions/runs/{run_id}/artifacts"
+                )
+                if isinstance(data, dict) and not data.get("available", True):
+                    artifact_note = data["message"]
+                else:
+                    artifact_note = None
+                    for item in data.get("artifacts", []):
+                        artifacts.append({
+                            "name": item.get("name"),
+                            "size_in_bytes": item.get("size_in_bytes"),
+                            "expired": item.get("expired"),
+                            "download_page_url": f"https://github.com/{repository}/actions/runs/{run_id}/artifacts",
+                        })
+            else:
+                artifact_note = "Run is still active; query this run again to collect the final artifacts."
+
+            return json.dumps({
+                "repository": repository,
+                "run_id": run_id,
+                "name": run.get("name"),
+                "status": status,
+                "conclusion": run.get("conclusion"),
+                "run_url": run.get("html_url"),
+                "artifacts": artifacts,
+                "artifact_note": artifact_note,
+            }, ensure_ascii=False)
+
+        await asyncio.sleep(min(poll_seconds, max(1, deadline - loop.time())))
+
+
+
 TOOLS = {
     "web_search": search_web,
     "fetch_public_page": fetch_page,
@@ -379,4 +436,5 @@ TOOLS = {
     "github_dispatch_workflow": github_dispatch_workflow,
     "github_get_workflow_run": github_get_workflow_run,
     "github_workflow_artifacts": github_workflow_artifacts,
+    "github_wait_workflow_run": github_wait_workflow_run,
 }
