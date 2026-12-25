@@ -156,7 +156,7 @@ final class APIClient: ObservableObject {
     func chat(_ message: String, history: [ChatTurn]) async throws -> ChatResponse {
         let payload: [String: Any] = [
             "message": message,
-            "history": history.map { ["role": $0.role, "content": $0.content] },
+            "history": history.map { ["role": $0.role, "content": String($0.content.prefix(6000))] },
             "max_steps": 8
         ]
         let data = try JSONSerialization.data(withJSONObject: payload)
