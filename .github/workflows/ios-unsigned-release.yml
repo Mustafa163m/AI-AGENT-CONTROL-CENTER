@@ -1,0 +1,89 @@
+name: Build unsigned iOS IPA and publish release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios-unsigned-release.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: unsigned-ios-release
+  cancel-in-progress: false
+
+jobs:
+  build-unsigned-ipa:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: |
+          cd ios
+          xcodegen generate
+
+      - name: Build device app without signing
+        run: |
+          set -euo pipefail
+          DERIVED_DATA="$RUNNER_TEMP/AgentControlCenterDerived"
+          xcodebuild \
+            -project ios/AgentControlCenter.xcodeproj \
+            -scheme AgentControlCenter \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$DERIVED_DATA" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+          APP_PATH="$(find "$DERIVED_DATA/Build/Products/Release-iphoneos" -maxdepth 1 -type d -name '*.app' -print -quit)"
+          if [[ -z "$APP_PATH" || ! -d "$APP_PATH" ]]; then
+            echo "::error::The iOS device .app product was not created."
+            exit 1
+          fi
+          EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$APP_PATH/Info.plist")
+          if [[ ! -f "$APP_PATH/$EXECUTABLE" ]]; then
+            echo "::error::App executable is missing."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/ipa/Payload" "$GITHUB_WORKSPACE/dist/ios"
+          ditto "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/$(basename "$APP_PATH")"
+          cd "$RUNNER_TEMP/ipa"
+          /usr/bin/zip -qry "$GITHUB_WORKSPACE/dist/ios/AgentControlCenter-unsigned.ipa" Payload
+          cd "$GITHUB_WORKSPACE"
+          test -s dist/ios/AgentControlCenter-unsigned.ipa
+          unzip -t dist/ios/AgentControlCenter-unsigned.ipa
+          echo "Built unsigned device IPA: $(du -h dist/ios/AgentControlCenter-unsigned.ipa | awk '{print $1}')"
+          echo "App bundle: $(basename "$APP_PATH")"
+          echo "Bundle ID: $(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP_PATH/Info.plist")"
+          echo "Signing was disabled with CODE_SIGNING_ALLOWED=NO."
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AgentControlCenter-unsigned-IPA
+          path: dist/ios/AgentControlCenter-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish unsigned IPA to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="ios-unsigned-v1.0.0-build-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" dist/ios/AgentControlCenter-unsigned.ipa \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Agent Control Center iOS v1.0.0 — Unsigned build ${GITHUB_RUN_NUMBER}" \
+            --notes "Unsigned iOS device IPA. This file is not signed and cannot be installed directly as-is. Re-sign it with your own Apple Developer certificate and a matching provisioning profile before installation. Backend service must be hosted separately and configured in app settings."
+          echo "Release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG"
