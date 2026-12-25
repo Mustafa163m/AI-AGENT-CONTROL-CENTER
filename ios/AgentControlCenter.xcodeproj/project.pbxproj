@@ -144,6 +144,8 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Agent Center";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
+                INFOPLIST_KEY_NSLocalNetworkUsageDescription = "يحتاج التطبيق إلى الاتصال بخادم الوكلاء على شبكتك المحلية.";
+                INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsLocalNetworking = YES;
 				INFOPLIST_KEY_CFBundleShortVersionString = "1.1.0";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.mustafa163m.agentcontrolcenter;
@@ -162,6 +164,8 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Agent Center";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
+                INFOPLIST_KEY_NSLocalNetworkUsageDescription = "يحتاج التطبيق إلى الاتصال بخادم الوكلاء على شبكتك المحلية.";
+                INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsLocalNetworking = YES;
 				INFOPLIST_KEY_CFBundleShortVersionString = "1.1.0";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.mustafa163m.agentcontrolcenter;
