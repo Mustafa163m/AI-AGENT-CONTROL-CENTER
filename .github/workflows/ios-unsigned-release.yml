@@ -11,10 +11,6 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: unsigned-ios-release
-  cancel-in-progress: false
-
 jobs:
   build-unsigned-ipa:
     runs-on: macos-15-intel
