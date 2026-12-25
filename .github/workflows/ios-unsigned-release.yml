@@ -12,7 +12,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: agent-center-ios-device-release-v1-2-macos15
+  group: agent-center-ios-device-release-v3-macos15
   cancel-in-progress: false
 
 jobs:
@@ -187,23 +187,6 @@ jobs:
           unzip -Z1 dist/ios/AgentControlCenter-unsigned.ipa | grep -q "^Payload/AgentControlCenter.app/$EXECUTABLE$"
           echo "Verified unsigned IPA: $(du -h dist/ios/AgentControlCenter-unsigned.ipa | awk '{print $1}')"
 
-      - name: Package ZIP with IPA at its root
-        run: |
-          set -euo pipefail
-          mkdir -p dist/ios/zip-package
-          cp dist/ios/AgentControlCenter-unsigned.ipa dist/ios/zip-package/AgentControlCenter.ipa
-          cat > dist/ios/zip-package/README.txt <<'EOF'
-          Agent Control Center v1.2.0
-          
-          This archive contains AgentControlCenter.ipa.
-          The IPA is an unsigned iPhoneOS arm64 build. It must be signed with a valid Apple certificate and provisioning profile before it can be installed on an iPhone.
-          The backend must be hosted separately and configured in the app's Settings.
-          EOF
-          (cd dist/ios/zip-package && /usr/bin/zip -qry ../AgentControlCenter-v1.2.0-unsigned-IPA.zip .)
-          unzip -t dist/ios/AgentControlCenter-v1.2.0-unsigned-IPA.zip
-          unzip -Z1 dist/ios/AgentControlCenter-v1.2.0-unsigned-IPA.zip | grep -qx 'AgentControlCenter.ipa'
-          echo "Verified ZIP contains root-level AgentControlCenter.ipa"
-
       - name: Upload iPhone Simulator preview
         uses: actions/upload-artifact@v4
         with:
@@ -225,12 +208,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="ios-unsigned-v1.2.0-build-${GITHUB_RUN_NUMBER}"
+          TAG="ios-unsigned-v3.0.0-build-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" \
             dist/ios/AgentControlCenter-unsigned.ipa \
-            dist/ios/AgentControlCenter-v1.2.0-unsigned-IPA.zip \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --title "Agent Control Center iOS v1.2.0 — verified unsigned build ${GITHUB_RUN_NUMBER}" \
-            --notes "Native SwiftUI iPhone app v1.2.0. Includes the standalone unsigned IPA and a ZIP containing AgentControlCenter.ipa at its root. The IPA was compiled for iPhoneOS arm64 and launched in an iPhone Simulator. It must be re-signed with a matching Apple certificate and provisioning profile before installation. The backend must be hosted and configured in app settings."
+            --title "Agent Control Center iOS v3.0.0 — verified unsigned build ${GITHUB_RUN_NUMBER}" \
+            --notes "Native SwiftUI iPhone app v3.0.0. Publishes the standalone unsigned IPA only. The IPA was compiled for iPhoneOS arm64 and launched in an iPhone Simulator. It must be re-signed with a matching Apple certificate and provisioning profile before installation. The backend must be hosted and configured in app settings."
           echo "Published release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG"
