@@ -121,3 +121,50 @@ def test_github_repository_allowlist(monkeypatch):
             tools._repo({"repository": "owner/other"})
     finally:
         object.__setattr__(tools.settings, "github_allowed_repositories", previous)
+
+
+def test_github_dispatch_waits_for_final_result(monkeypatch):
+    import asyncio
+    import json
+    from datetime import datetime, timezone
+    from agent import tools
+
+    async def fake_github(method, endpoint, payload=None, params=None):
+        if method == "POST" and endpoint.endswith("/dispatches"):
+            return {}
+        if method == "GET" and endpoint.endswith("/actions/workflows/build.yml/runs"):
+            return {
+                "workflow_runs": [{
+                    "id": 1234,
+                    "event": "workflow_dispatch",
+                    "head_branch": "main",
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "html_url": "https://github.com/owner/repo/actions/runs/1234",
+                }]
+            }
+        raise AssertionError(f"Unexpected GitHub API call: {method} {endpoint}")
+
+    async def fake_wait(raw):
+        args = json.loads(raw)
+        assert args["run_id"] == 1234
+        return json.dumps({
+            "run_id": 1234,
+            "status": "completed",
+            "conclusion": "success",
+            "artifacts": [{"name": "video-output"}],
+        })
+
+    monkeypatch.setattr(tools, "_github", fake_github)
+    monkeypatch.setattr(tools, "github_wait_workflow_run", fake_wait)
+    raw = json.dumps({
+        "repository": "owner/repo",
+        "workflow": "build.yml",
+        "ref": "main",
+        "wait_seconds": 0,
+    })
+    result = asyncio.run(tools.github_dispatch_workflow(raw))
+    data = json.loads(result)
+    assert data["dispatched"] is True
+    assert data["status"] == "completed"
+    assert data["conclusion"] == "success"
+    assert data["artifacts"][0]["name"] == "video-output"
