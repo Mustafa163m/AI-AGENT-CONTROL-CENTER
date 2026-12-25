@@ -155,6 +155,8 @@ async def github_write_file(raw):
     current = None
     try:
         current = await _github("GET", endpoint, params=params)
+        if not current.get("available", True):
+            return current["message"]
     except RuntimeError as exc:
         if "GitHub API 404" not in str(exc):
             raise
@@ -167,6 +169,8 @@ async def github_write_file(raw):
     if current and current.get("sha"):
         payload["sha"] = current["sha"]
     result = await _github("PUT", endpoint, payload)
+    if not result.get("available", True):
+        return result["message"]
     return json.dumps({
         "path": path,
         "url": result.get("content", {}).get("html_url"),
