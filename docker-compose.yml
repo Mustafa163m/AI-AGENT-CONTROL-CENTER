@@ -1,0 +1,11 @@
+services:
+  agent-center:
+    build: .
+    env_file: .env
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - agent-data:/app/data
+    restart: unless-stopped
+volumes:
+  agent-data:
