@@ -61,6 +61,11 @@ def _repo(args):
     repository = str(args.get("repository") or f"{args.get('owner', '')}/{args.get('repo', '')}").strip()
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
         raise ValueError("repository must be in owner/name format.")
+    allowed = settings.github_allowed_repositories
+    if allowed and repository.lower() not in allowed:
+        raise ValueError(
+            f"Repository {repository} is outside GITHUB_ALLOWED_REPOSITORIES."
+        )
     return repository
 
 
