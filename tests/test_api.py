@@ -92,6 +92,7 @@ def test_github_workflow_wait_returns_artifact_links(monkeypatch):
                     "name": "iPhone IPA",
                     "size_in_bytes": 900000,
                     "expired": False,
+                    "archive_download_url": "https://api.github.com/repos/example/repo/actions/artifacts/77/zip",
                 }]
             }
         raise AssertionError(f"Unexpected GitHub API endpoint: {endpoint}")
@@ -107,6 +108,7 @@ def test_github_workflow_wait_returns_artifact_links(monkeypatch):
     assert data["conclusion"] == "success"
     assert data["artifacts"][0]["name"] == "iPhone IPA"
     assert data["artifacts"][0]["download_page_url"].endswith("/actions/runs/42/artifacts")
+    assert data["artifacts"][0]["archive_download_url"].endswith("/actions/artifacts/77/zip")
 
 
 def test_github_repository_allowlist(monkeypatch):
