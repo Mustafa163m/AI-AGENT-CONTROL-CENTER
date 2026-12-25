@@ -173,9 +173,12 @@ def test_github_dispatch_waits_for_final_result(monkeypatch):
 
 
 
-def test_account_register_login_and_logout(monkeypatch):
+def test_account_register_login_and_logout(monkeypatch, tmp_path):
     import uuid
+    from agent import api as api_module
+    from agent.store import Store
 
+    monkeypatch.setattr(api_module, "store", Store(str(tmp_path / "account-test.db")))
     previous_auth = settings.auth
     previous_host = settings.host
     object.__setattr__(settings, "auth", "")
