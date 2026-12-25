@@ -1,6 +1,6 @@
 # Agent Control Center — iOS
 
-Native SwiftUI iPhone client for the Agent Control Center backend (minimum iOS 16, release version 1.1.0).
+Native SwiftUI iPhone client for the Agent Control Center backend (minimum iOS 16, release version 1.2.0).
 
 ## Features
 
@@ -31,6 +31,10 @@ The repository now includes a committed Xcode project at `ios/AgentControlCenter
 Open `ios/AgentControlCenter.xcodeproj` in Xcode and build the AgentControlCenter target for an iOS device.
 
 ## Backend connection
+
+The backend source and a guided Docker setup helper are included in the repository. Follow [DEPLOYMENT.md](../DEPLOYMENT.md) or run `bash scripts/setup-backend.sh` from the repository root on a computer with Docker. This creates a private `.env`, asks for the OpenRouter key, generates the backend access key, starts the service, and prints the LAN address when available.
+
+
 
 The app needs a reachable backend URL in Settings. `127.0.0.1` means the iPhone itself, not your computer or cloud server. Deploy the Python service to a reachable HTTPS host for remote use. If `AGENT_API_KEY` is enabled on the server, enter that value in the app's backend API key field.
 
