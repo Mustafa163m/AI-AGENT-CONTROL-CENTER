@@ -60,3 +60,12 @@ def test_chat_requires_model_key():
         assert "OPENROUTER_API_KEY" in response.text
     finally:
         object.__setattr__(settings, "api_key", previous_key)
+
+
+def test_github_actions_tools_are_registered():
+    from agent.tools import TOOLS
+
+    assert "github_dispatch_workflow" in TOOLS
+    assert "github_list_workflow_runs" in TOOLS
+    assert "github_get_workflow_run" in TOOLS
+    assert "github_workflow_artifacts" in TOOLS
