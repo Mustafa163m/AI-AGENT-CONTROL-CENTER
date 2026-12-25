@@ -17,6 +17,11 @@ class Settings:
     fallbacks: tuple = tuple(x.strip() for x in os.getenv("AGENT_FALLBACK_MODELS", "").split(",") if x.strip())
     auth: str = os.getenv("AGENT_API_KEY", "")
     github_token: str = os.getenv("GITHUB_TOKEN", "")
+    github_allowed_repositories: tuple = tuple(
+        repo.strip().lower()
+        for repo in os.getenv("GITHUB_ALLOWED_REPOSITORIES", "").split(",")
+        if repo.strip()
+    )
     github_api_url: str = os.getenv("GITHUB_API_URL", "https://api.github.com").rstrip("/")
     database: str = os.getenv("DATABASE_PATH", "./data/agent_center.db")
     host: str = os.getenv("HOST", "127.0.0.1")
