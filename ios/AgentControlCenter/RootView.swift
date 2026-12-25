@@ -4,7 +4,7 @@ private enum CenterStyle {
     static let background = Color(hex: 0x080D18)
     static let panel = Color(hex: 0x121B2B)
     static let panelLight = Color(hex: 0x19263A)
-    static let cyan = Color(hex: 0x56D8E8)
+    static var cyan: Color { Color(hex: UserDefaults.standard.integer(forKey: "appearance.accent") == 1 ? 0xA78BFA : UserDefaults.standard.integer(forKey: "appearance.accent") == 2 ? 0x55D6A6 : UserDefaults.standard.integer(forKey: "appearance.accent") == 3 ? 0xF5B86A : 0x56D8E8) }
     static let blue = Color(hex: 0x668BFF)
     static let purple = Color(hex: 0xA78BFA)
     static let green = Color(hex: 0x55D6A6)
@@ -45,6 +45,7 @@ private enum AppTab: String, CaseIterable {
 struct RootView: View {
     @StateObject private var api = APIClient()
     @State private var selectedTab: AppTab = .chat
+    @AppStorage("appearance.mode") private var appearanceMode = "dark"
 
     var body: some View {
         ZStack {
@@ -76,7 +77,8 @@ struct RootView: View {
         }
         .environmentObject(api)
         .environment(\.layoutDirection, .rightToLeft)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(appearanceMode == "system" ? nil : (appearanceMode == "light" ? .light : .dark))
+        .tint(CenterStyle.cyan)
     }
 }
 
@@ -1050,6 +1052,8 @@ private struct SettingsView: View {
     @State private var success = false
     @State private var health: HealthInfo?
     @State private var showKey = false
+    @AppStorage("appearance.mode") private var appearanceMode = "dark"
+    @AppStorage("appearance.accent") private var accentChoice = 0
 
     private var isLocalhost: Bool {
         let value = api.baseURL.lowercased()
@@ -1061,6 +1065,35 @@ private struct SettingsView: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 18) {
                     ScreenHeader(eyebrow: "CONNECTION & SECURITY", title: "إعدادات الاتصال")
+
+                    Panel {
+                        VStack(alignment: .leading, spacing: 14) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "paintpalette.fill").foregroundStyle(CenterStyle.cyan)
+                                Text("تخصيص الواجهة").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                            }
+                            Text("المظهر").font(.system(size: 11, weight: .semibold)).foregroundStyle(CenterStyle.muted)
+                            Picker("المظهر", selection: $appearanceMode) {
+                                Text("داكن").tag("dark")
+                                Text("فاتح").tag("light")
+                                Text("حسب الجهاز").tag("system")
+                            }.pickerStyle(.segmented)
+                            Text("اللون الرئيسي").font(.system(size: 11, weight: .semibold)).foregroundStyle(CenterStyle.muted)
+                            HStack(spacing: 12) {
+                                ForEach(0..<4, id: \.self) { choice in
+                                    let colors: [Color] = [Color(hex: 0x56D8E8), Color(hex: 0xA78BFA), Color(hex: 0x55D6A6), Color(hex: 0xF5B86A)]
+                                    Button { accentChoice = choice } label: {
+                                        Circle().fill(colors[choice]).frame(width: 34, height: 34)
+                                            .overlay(Circle().stroke(Color.white, lineWidth: accentChoice == choice ? 2 : 0).padding(3))
+                                    }.buttonStyle(.plain)
+                                }
+                                Spacer()
+                            }
+                            Text("يُحفظ اختيارك تلقائياً على هذا الجهاز.").font(.system(size: 10)).foregroundStyle(CenterStyle.muted)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+
                     Panel {
                         VStack(alignment: .leading, spacing: 13) {
                             HStack(spacing: 9) {
@@ -1198,7 +1231,7 @@ private struct SettingsView: View {
                     }
                     .padding(.horizontal, 20)
 
-                    Text("AGENT CONTROL CENTER  •  v1.2.0  •  iOS 16+")
+                    Text("AGENT CONTROL CENTER  •  v3.0.0  •  iOS 16+")
                         .font(.system(size: 9, weight: .bold, design: .rounded))
                         .tracking(1.3)
                         .foregroundStyle(CenterStyle.muted.opacity(0.8))
