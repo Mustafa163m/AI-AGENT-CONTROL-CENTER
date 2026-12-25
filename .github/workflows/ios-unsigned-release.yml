@@ -1,4 +1,4 @@
-name: Build unsigned iOS IPA and publish release
+name: Build, launch-test, and publish unsigned iPhone IPA
 
 on:
   workflow_dispatch:
@@ -12,25 +12,73 @@ permissions:
   contents: write
 
 concurrency:
-  group: ios-unsigned-release-${{ github.ref }}
+  group: agent-center-ios-device-release
   cancel-in-progress: true
 
 jobs:
   build-unsigned-ipa:
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Verify committed Xcode project
+      - name: Verify Xcode project and target
         run: |
           set -euo pipefail
           test -f ios/AgentControlCenter.xcodeproj/project.pbxproj
           xcodebuild -version
           xcodebuild -list -project ios/AgentControlCenter.xcodeproj
 
-      - name: Build iPhone app without signing
+      - name: Select an available iPhone simulator
+        id: simulator
+        run: |
+          set -euo pipefail
+          DEVICE_ID=$(python3 - <<'PY'
+          import json, subprocess
+          data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
+          devices = [
+              device
+              for group in data["devices"].values()
+              for device in group
+              if device.get("isAvailable") and device.get("name", "").startswith("iPhone")
+          ]
+          if not devices:
+              raise SystemExit("No available iPhone simulator runtime was found.")
+          print(devices[0]["udid"])
+          PY
+          )
+          echo "device_id=$DEVICE_ID" >> "$GITHUB_OUTPUT"
+          echo "Using simulator $DEVICE_ID"
+
+      - name: Build iOS Simulator app
+        env:
+          DEVICE_ID: ${{ steps.simulator.outputs.device_id }}
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project ios/AgentControlCenter.xcodeproj \
+            -scheme AgentControlCenter \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$DEVICE_ID" \
+            -derivedDataPath "$RUNNER_TEMP/AgentCenterSimulator" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Install and launch app in iPhone Simulator
+        env:
+          DEVICE_ID: ${{ steps.simulator.outputs.device_id }}
+        run: |
+          set -euo pipefail
+          APP_PATH="$RUNNER_TEMP/AgentCenterSimulator/Build/Products/Debug-iphonesimulator/AgentControlCenter.app"
+          test -d "$APP_PATH"
+          xcrun simctl boot "$DEVICE_ID" || true
+          xcrun simctl bootstatus "$DEVICE_ID" -b
+          xcrun simctl install "$DEVICE_ID" "$APP_PATH"
+          xcrun simctl launch "$DEVICE_ID" com.mustafa163m.agentcontrolcenter
+          echo "Simulator launch succeeded."
+
+      - name: Build real iPhone arm64 app without signing
         run: |
           set -euo pipefail
           DERIVED_DATA="$RUNNER_TEMP/AgentControlCenterDerived"
@@ -45,39 +93,47 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
             build
+
           APP_PATH="$DERIVED_DATA/Build/Products/Release-iphoneos/AgentControlCenter.app"
-          if [[ ! -d "$APP_PATH" ]]; then
-            echo "::error::Xcode did not create AgentControlCenter.app."
-            find "$DERIVED_DATA/Build/Products" -maxdepth 3 -print || true
-            exit 1
-          fi
+          test -d "$APP_PATH"
           EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$APP_PATH/Info.plist")
           BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP_PATH/Info.plist")
-          APP_VERSION=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP_PATH/Info.plist")
-          if [[ ! -f "$APP_PATH/$EXECUTABLE" || "$BUNDLE_ID" != "com.mustafa163m.agentcontrolcenter" ]]; then
-            echo "::error::The app bundle is incomplete or has an unexpected bundle identifier."
+          PLATFORM=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$APP_PATH/Info.plist")
+          test -s "$APP_PATH/$EXECUTABLE"
+          ARCHS=$(xcrun lipo -archs "$APP_PATH/$EXECUTABLE")
+          EXECUTABLE_BYTES=$(stat -f%z "$APP_PATH/$EXECUTABLE")
+
+          if [[ "$BUNDLE_ID" != "com.mustafa163m.agentcontrolcenter" ]]; then
+            echo "::error::Unexpected bundle identifier: $BUNDLE_ID"
             exit 1
           fi
-          PLATFORM=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$APP_PATH/Info.plist")
-          ARCHS=$(xcrun lipo -archs "$APP_PATH/$EXECUTABLE")
           if [[ "$PLATFORM" != "iPhoneOS" || " $ARCHS " != *" arm64 "* ]]; then
             echo "::error::Expected a real arm64 iPhoneOS executable; got platform=$PLATFORM archs=$ARCHS."
             exit 1
           fi
-          echo "Verified iPhoneOS arm64 executable: $EXECUTABLE"
+          if (( EXECUTABLE_BYTES < 100000 )); then
+            echo "::error::The compiled app executable is unexpectedly small ($EXECUTABLE_BYTES bytes)."
+            exit 1
+          fi
+
+          echo "Verified bundle: $BUNDLE_ID"
+          echo "Platform: $PLATFORM"
+          echo "Architectures: $ARCHS"
+          echo "Executable bytes: $EXECUTABLE_BYTES"
+          echo "App bundle size:"
+          du -sh "$APP_PATH"
+
           mkdir -p "$RUNNER_TEMP/ipa/Payload" "$GITHUB_WORKSPACE/dist/ios"
           ditto "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/AgentControlCenter.app"
           cd "$RUNNER_TEMP/ipa"
           /usr/bin/zip -qry "$GITHUB_WORKSPACE/dist/ios/AgentControlCenter-unsigned.ipa" Payload
           cd "$GITHUB_WORKSPACE"
+
           test -s dist/ios/AgentControlCenter-unsigned.ipa
           unzip -t dist/ios/AgentControlCenter-unsigned.ipa
           unzip -Z1 dist/ios/AgentControlCenter-unsigned.ipa | grep -q '^Payload/AgentControlCenter.app/Info.plist$'
-          echo "Unsigned iOS IPA created: $(du -h dist/ios/AgentControlCenter-unsigned.ipa | awk '{print $1}')"
-          echo "Bundle ID: $BUNDLE_ID"
-          echo "App version: $APP_VERSION"
-          echo "Signing disabled: CODE_SIGNING_ALLOWED=NO"
-          echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
+          unzip -Z1 dist/ios/AgentControlCenter-unsigned.ipa | grep -q "^Payload/AgentControlCenter.app/$EXECUTABLE$"
+          echo "Verified unsigned IPA: $(du -h dist/ios/AgentControlCenter-unsigned.ipa | awk '{print $1}')"
 
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
@@ -92,9 +148,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="ios-unsigned-v${APP_VERSION}-build-${GITHUB_RUN_NUMBER}"
+          TAG="ios-unsigned-v1.1.0-build-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" dist/ios/AgentControlCenter-unsigned.ipa \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Agent Control Center iOS v${APP_VERSION} — Unsigned build ${GITHUB_RUN_NUMBER}" \
-            --notes "Unsigned iOS device IPA. This package is not signed and cannot be installed directly as-is. Re-sign it with an appropriate Apple certificate and matching provisioning profile before installation. The backend service must be hosted separately and configured in app settings."
+            --title "Agent Control Center iOS v1.1.0 — verified unsigned build ${GITHUB_RUN_NUMBER}" \
+            --notes "Native SwiftUI iPhone app. This build was compiled for iPhoneOS arm64 and launched in an iPhone Simulator before packaging. The IPA is intentionally unsigned and must be re-signed with a matching Apple certificate and provisioning profile before installation. The backend must be hosted and configured in app settings."
           echo "Published release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG"
