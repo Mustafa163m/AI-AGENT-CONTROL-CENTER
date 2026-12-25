@@ -1258,7 +1258,7 @@ private struct SettingsView: View {
                                 Image(systemName: "lock.shield.fill").foregroundStyle(CenterStyle.green)
                                 Text("الخصوصية والأمان").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
                             }
-                            Text("مفتاح الخادم محفوظ محلياً في إعدادات التطبيق على هذا الجهاز. استخدم عنوان HTTPS عند إتاحة الخادم عبر الإنترنت، ولا تشارك مفتاح الوصول.")
+                            Text("مفتاح الخادم يُحفظ في iOS Keychain على هذا الجهاز، مع حماية خاصة بالبيانات المحلية. استخدم عنوان HTTPS عند إتاحة الخادم عبر الإنترنت، ولا تشارك مفتاح الوصول.")
                                 .font(.system(size: 10)).foregroundStyle(CenterStyle.muted)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
