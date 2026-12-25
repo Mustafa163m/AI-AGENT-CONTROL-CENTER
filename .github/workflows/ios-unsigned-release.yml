@@ -12,7 +12,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: agent-center-ios-device-release-v1-1-macos15
+  group: agent-center-ios-device-release-v1-2-macos15
   cancel-in-progress: false
 
 jobs:
@@ -208,10 +208,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="ios-unsigned-v1.1.0-build-${GITHUB_RUN_NUMBER}"
+          TAG="ios-unsigned-v1.2.0-build-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" dist/ios/AgentControlCenter-unsigned.ipa \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --title "Agent Control Center iOS v1.1.0 — verified unsigned build ${GITHUB_RUN_NUMBER}" \
-            --notes "Native SwiftUI iPhone app. This build was compiled for iPhoneOS arm64 and launched in an iPhone Simulator before packaging. The IPA is intentionally unsigned and must be re-signed with a matching Apple certificate and provisioning profile before installation. The backend must be hosted and configured in app settings."
+            --title "Agent Control Center iOS v1.2.0 — verified unsigned build ${GITHUB_RUN_NUMBER}" \
+            --notes "Native SwiftUI iPhone app v1.2.0. This build was compiled for iPhoneOS arm64 and launched in an iPhone Simulator before packaging. The IPA is intentionally unsigned and must be re-signed with a matching Apple certificate and provisioning profile before installation. The backend must be hosted and configured in app settings."
           echo "Published release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG"
