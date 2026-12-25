@@ -170,3 +170,44 @@ def test_github_dispatch_waits_for_final_result(monkeypatch):
     assert data["status"] == "completed"
     assert data["conclusion"] == "success"
     assert data["artifacts"][0]["name"] == "video-output"
+
+
+
+def test_account_register_login_and_logout(monkeypatch):
+    import uuid
+
+    previous_auth = settings.auth
+    previous_host = settings.host
+    object.__setattr__(settings, "auth", "")
+    object.__setattr__(settings, "host", "127.0.0.1")
+    email = f"v3-{uuid.uuid4().hex}@example.com"
+    password = "correct-horse-battery-staple"
+    try:
+        with TestClient(app) as client:
+            created = client.post("/api/auth/register", json={"email": email, "password": password})
+            assert created.status_code == 200
+            assert created.json()["created"] is True
+
+            duplicate = client.post("/api/auth/register", json={"email": email, "password": password})
+            assert duplicate.status_code == 409
+
+            login = client.post("/api/auth/login", json={"email": email, "password": password})
+            assert login.status_code == 200
+            token = login.json()["access_token"]
+            assert len(token) > 30
+
+            headers = {"X-Agent-Key": token}
+            me = client.get("/api/auth/me", headers=headers)
+            assert me.status_code == 200
+            assert me.json()["email"] == email
+
+            logout = client.post("/api/auth/logout", headers=headers)
+            assert logout.status_code == 200
+            expired = client.get("/api/auth/me", headers=headers)
+            assert expired.status_code == 401
+
+            wrong_password = client.post("/api/auth/login", json={"email": email, "password": "wrong-password"})
+            assert wrong_password.status_code == 401
+    finally:
+        object.__setattr__(settings, "auth", previous_auth)
+        object.__setattr__(settings, "host", previous_host)
