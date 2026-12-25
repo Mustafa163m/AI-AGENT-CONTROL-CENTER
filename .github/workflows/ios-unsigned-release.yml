@@ -12,7 +12,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: agent-center-ios-device-release
+  group: agent-center-ios-device-release-v1-1-macos15
   cancel-in-progress: false
 
 jobs:
