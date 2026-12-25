@@ -47,3 +47,9 @@ See .env.example. Key settings:
 There is no universal access to every app or authenticated website. Each integration needs its own supported connector, credentials, and permissions. The initial build intentionally excludes unrestricted shell execution, login/CAPTCHA bypass, and unsupervised high-impact actions. See docs/ARCHITECTURE.md.
 
 This is a functional initial foundation requiring local installation and configuration. It is not a hosted always-on service and does not guarantee paid-model performance for free.
+
+## Native iPhone app
+
+A SwiftUI iOS client is included in `ios/`. It provides a dashboard, task submission/history, agent list, and server settings. See [ios/README.md](ios/README.md) for Xcode build and signing steps.
+
+The app is MIT-licensed with the rest of the repository. It has no artificial app-side task-attempt cap; model-provider quotas, rate limits, and billing still apply. The app requires the backend to be running at a network-reachable URL.
