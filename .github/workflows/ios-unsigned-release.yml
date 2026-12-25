@@ -20,7 +20,23 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install XcodeGen
-        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+        run: |
+          set -euo pipefail
+          ARCHIVE="$RUNNER_TEMP/xcodegen.zip"
+          DEST="$RUNNER_TEMP/xcodegen-dist"
+          curl --fail --location --retry 3 \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip" \
+            --output "$ARCHIVE"
+          mkdir -p "$DEST"
+          ditto -xk "$ARCHIVE" "$DEST"
+          XCODEGEN_BIN="$(find "$DEST" -type f -name xcodegen -perm -111 -print -quit)"
+          if [[ -z "$XCODEGEN_BIN" ]]; then
+            echo "::error::XcodeGen executable was not found in the official release archive."
+            find "$DEST" -maxdepth 3 -print
+            exit 1
+          fi
+          sudo ln -sf "$XCODEGEN_BIN" /usr/local/bin/xcodegen
+          xcodegen --version
 
       - name: Generate Xcode project
         run: |
