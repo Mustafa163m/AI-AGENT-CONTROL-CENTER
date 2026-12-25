@@ -46,6 +46,7 @@ struct HealthInfo: Codable {
     let pool_size: Int?
     let max_concurrency: Int?
     let model: String?
+    let authentication_required: Bool?
     let features: HealthFeatures?
 }
 
