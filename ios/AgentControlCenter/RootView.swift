@@ -1348,7 +1348,7 @@ private struct ChatBubble: View {
 
             VStack(alignment: isUser ? .trailing : .leading, spacing: 8) {
                 Text((try? AttributedString(markdown: message.content)) ?? AttributedString(message.content))
-                    .font(.system(size: 14 * textScale, weight: .regular))
+                    .font(.system(size: CGFloat(textScale) * 14, weight: .regular))
                     .foregroundStyle(.white)
                     .multilineTextAlignment(isUser ? .trailing : .leading)
                     .textSelection(.enabled)
