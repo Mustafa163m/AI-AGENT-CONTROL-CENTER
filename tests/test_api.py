@@ -10,6 +10,7 @@ def test_health_endpoint():
         assert data["ok"] is True
         assert data["pool_size"] == 5000
         assert data["features"]["chat"] is bool(__import__("os").getenv("OPENROUTER_API_KEY", ""))
+        assert isinstance(data["authentication_required"], bool)
 
 
 def test_chat_endpoint_answers_greeting(monkeypatch):
