@@ -38,7 +38,7 @@ jobs:
           set -euo pipefail
           DEVICE_ID=$(python3 - <<'PY'
           import json, subprocess
-          data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
+          data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"], timeout=45))
           devices = [
               device
               for group in data["devices"].values()
