@@ -1,6 +1,6 @@
 # Agent Control Center — iOS
 
-Native SwiftUI iPhone client for the Agent Control Center backend (minimum iOS 16).
+Native SwiftUI iPhone client for the Agent Control Center backend (minimum iOS 16, release version 1.1.0).
 
 ## Features
 
@@ -15,7 +15,7 @@ Native SwiftUI iPhone client for the Agent Control Center backend (minimum iOS 1
 
 ## Unsigned IPA release
 
-The GitHub Actions workflow **Build unsigned iOS IPA and publish release** builds the iPhone app without Apple signing credentials.
+The GitHub Actions workflow **Build, launch-test, and publish unsigned iPhone IPA** first builds and launches the app in an iPhone Simulator, then builds an arm64 iPhoneOS app and verifies the executable and IPA bundle before publishing. The IPA is intentionally unsigned.
 
 The repository now includes a committed Xcode project at `ios/AgentControlCenter.xcodeproj`, so the release workflow no longer needs to install XcodeGen or generate a project at run time.
 
