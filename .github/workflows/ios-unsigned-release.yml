@@ -13,11 +13,11 @@ permissions:
 
 concurrency:
   group: agent-center-ios-device-release
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-unsigned-ipa:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 50
     steps:
       - name: Checkout source
@@ -211,6 +211,7 @@ jobs:
           TAG="ios-unsigned-v1.1.0-build-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" dist/ios/AgentControlCenter-unsigned.ipa \
             --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
             --title "Agent Control Center iOS v1.1.0 — verified unsigned build ${GITHUB_RUN_NUMBER}" \
             --notes "Native SwiftUI iPhone app. This build was compiled for iPhoneOS arm64 and launched in an iPhone Simulator before packaging. The IPA is intentionally unsigned and must be re-signed with a matching Apple certificate and provisioning profile before installation. The backend must be hosted and configured in app settings."
           echo "Published release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG"
