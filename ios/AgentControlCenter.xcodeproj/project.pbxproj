@@ -144,7 +144,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Agent Center";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
-				INFOPLIST_KEY_CFBundleShortVersionString = "1.0.0";
+				INFOPLIST_KEY_CFBundleShortVersionString = "1.1.0";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.mustafa163m.agentcontrolcenter;
 				PRODUCT_NAME = AgentControlCenter;
@@ -162,7 +162,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Agent Center";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
-				INFOPLIST_KEY_CFBundleShortVersionString = "1.0.0";
+				INFOPLIST_KEY_CFBundleShortVersionString = "1.1.0";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.mustafa163m.agentcontrolcenter;
 				PRODUCT_NAME = AgentControlCenter;
