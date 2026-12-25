@@ -16,6 +16,7 @@ targets:
         SWIFT_VERSION: "5.9"
         TARGETED_DEVICE_FAMILY: "1"
         INFOPLIST_KEY_CFBundleDisplayName: "Agent Center"
-        INFOPLIST_KEY_CFBundleShortVersionString: "1.0.0"
+        INFOPLIST_KEY_CFBundleShortVersionString: "3.0.0"
+        CURRENT_PROJECT_VERSION: "3"
         INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsArbitraryLoads: NO
         GENERATE_INFOPLIST_FILE: YES
