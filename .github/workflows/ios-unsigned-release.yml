@@ -76,7 +76,10 @@ jobs:
           xcrun simctl bootstatus "$DEVICE_ID" -b
           xcrun simctl install "$DEVICE_ID" "$APP_PATH"
           xcrun simctl launch "$DEVICE_ID" com.mustafa163m.agentcontrolcenter
-          echo "Simulator launch succeeded."
+          sleep 2
+          xcrun simctl io "$DEVICE_ID" screenshot "$RUNNER_TEMP/AgentControlCenter-Simulator.png"
+          test -s "$RUNNER_TEMP/AgentControlCenter-Simulator.png"
+          echo "Simulator launch succeeded and screenshot captured."
 
       - name: Build real iPhone arm64 app without signing
         run: |
@@ -102,6 +105,9 @@ jobs:
           test -s "$APP_PATH/$EXECUTABLE"
           ARCHS=$(xcrun lipo -archs "$APP_PATH/$EXECUTABLE")
           EXECUTABLE_BYTES=$(stat -f%z "$APP_PATH/$EXECUTABLE")
+          APP_BYTES=$(du -sk "$APP_PATH" | awk '{print $1 * 1024}')
+          LOCAL_NETWORK=$(/usr/libexec/PlistBuddy -c 'Print :NSLocalNetworkUsageDescription' "$APP_PATH/Info.plist")
+          LOCAL_TRANSPORT=$(/usr/libexec/PlistBuddy -c 'Print :NSAppTransportSecurity:NSAllowsLocalNetworking' "$APP_PATH/Info.plist")
 
           if [[ "$BUNDLE_ID" != "com.mustafa163m.agentcontrolcenter" ]]; then
             echo "::error::Unexpected bundle identifier: $BUNDLE_ID"
@@ -111,8 +117,12 @@ jobs:
             echo "::error::Expected a real arm64 iPhoneOS executable; got platform=$PLATFORM archs=$ARCHS."
             exit 1
           fi
-          if (( EXECUTABLE_BYTES < 100000 )); then
-            echo "::error::The compiled app executable is unexpectedly small ($EXECUTABLE_BYTES bytes)."
+          if (( EXECUTABLE_BYTES < 100000 || APP_BYTES < 250000 )); then
+            echo "::error::The compiled app is unexpectedly small (executable=$EXECUTABLE_BYTES bytes, bundle=$APP_BYTES bytes)."
+            exit 1
+          fi
+          if [[ -z "$LOCAL_NETWORK" || "$LOCAL_TRANSPORT" != "true" ]]; then
+            echo "::error::The app's Info.plist is missing local-network privacy and ATS settings."
             exit 1
           fi
 
@@ -120,6 +130,8 @@ jobs:
           echo "Platform: $PLATFORM"
           echo "Architectures: $ARCHS"
           echo "Executable bytes: $EXECUTABLE_BYTES"
+          echo "App bundle bytes: $APP_BYTES"
+          echo "Local network privacy/ATS settings: verified"
           echo "App bundle size:"
           du -sh "$APP_PATH"
 
@@ -134,6 +146,14 @@ jobs:
           unzip -Z1 dist/ios/AgentControlCenter-unsigned.ipa | grep -q '^Payload/AgentControlCenter.app/Info.plist$'
           unzip -Z1 dist/ios/AgentControlCenter-unsigned.ipa | grep -q "^Payload/AgentControlCenter.app/$EXECUTABLE$"
           echo "Verified unsigned IPA: $(du -h dist/ios/AgentControlCenter-unsigned.ipa | awk '{print $1}')"
+
+      - name: Upload iPhone Simulator preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: AgentControlCenter-iPhone-Simulator-Preview
+          path: ${{ runner.temp }}/AgentControlCenter-Simulator.png
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
