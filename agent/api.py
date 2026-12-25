@@ -32,8 +32,9 @@ async def boot():
 
 
 def auth(key):
-    if settings.github_token and not settings.auth:
-        raise HTTPException(503, "Set AGENT_API_KEY before enabling GitHub integration.")
+    network_exposed = settings.host not in {"127.0.0.1", "localhost", "::1"}
+    if (settings.github_token or network_exposed) and not settings.auth:
+        raise HTTPException(503, "Set a strong AGENT_API_KEY before network access or GitHub integration.")
     if settings.auth and not hmac.compare_digest(settings.auth, key or ""):
         raise HTTPException(401, "Invalid X-Agent-Key")
 
