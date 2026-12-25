@@ -67,7 +67,7 @@ def _password_digest(password, salt):
 
 def _normal_email(value):
     email = value.strip().lower()
-    if not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", email):
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
         raise HTTPException(422, "Enter a valid email address.")
     return email
 
