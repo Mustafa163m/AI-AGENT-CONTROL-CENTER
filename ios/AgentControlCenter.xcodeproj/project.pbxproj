@@ -144,9 +144,9 @@
 				CODE_SIGNING_ALLOWED = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = AgentControlCenter/Info.plist;
-				MARKETING_VERSION = 1.2.0;
-				CURRENT_PROJECT_VERSION = 2;
-				INFOPLIST_KEY_CFBundleShortVersionString = "1.2.0";
+				MARKETING_VERSION = 3.0.0;
+				CURRENT_PROJECT_VERSION = 3;
+				INFOPLIST_KEY_CFBundleShortVersionString = "3.0.0";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.mustafa163m.agentcontrolcenter;
 				PRODUCT_NAME = AgentControlCenter;
@@ -162,9 +162,9 @@
 				CODE_SIGNING_ALLOWED = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = AgentControlCenter/Info.plist;
-				MARKETING_VERSION = 1.2.0;
-				CURRENT_PROJECT_VERSION = 2;
-				INFOPLIST_KEY_CFBundleShortVersionString = "1.2.0";
+				MARKETING_VERSION = 3.0.0;
+				CURRENT_PROJECT_VERSION = 3;
+				INFOPLIST_KEY_CFBundleShortVersionString = "3.0.0";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.mustafa163m.agentcontrolcenter;
 				PRODUCT_NAME = AgentControlCenter;
