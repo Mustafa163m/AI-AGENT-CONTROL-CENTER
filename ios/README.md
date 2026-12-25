@@ -4,9 +4,11 @@ Native SwiftUI iPhone client for the Agent Control Center backend (minimum iOS 1
 
 ## Features
 
+- A chat-first AI assistant backed by the OpenRouter model configured on the server; ordinary messages receive direct replies and multi-step requests are queued as tracked agent tasks.
 - Live backend health and model status.
 - Task creation with configurable step limits.
-- Task search, status filters, auto-refresh, detailed results, event history, and cancellation.
+- Task search, status filters, auto-refresh, detailed results, event history, cancellation, and task-result reports inside chat.
+- Animated chat navigation, saved conversation history, and clickable Markdown links returned in task reports.
 - Paginated agent identity directory.
 - Server URL and optional backend API key settings.
 - Arabic, right-to-left interface with a polished dark control-room design.
@@ -37,3 +39,10 @@ Never enter your OpenRouter key in the iOS app. Provider quotas, rate limits, an
 ## Agent counts
 
 The agent directory exposes logical role identities. Actual worker concurrency is configured separately on the backend through `MAX_CONCURRENCY`; the app presents both values so they are not confused.
+
+
+## Chat and execution boundaries
+
+The chat endpoint separates normal conversation from multi-step tasks. For example, a greeting is answered directly by the configured language model; a request to build or research something is submitted to the orchestrator and the app tracks its task status until a final report is returned. Current platform tools include optional web search/page retrieval and GitHub repository/issue/branch/file/pull-request operations. No video-rendering provider is connected in this version, so the app must not claim to have rendered a video; connect a supported video-generation service before requesting finished video files.
+
+The IPA release is deliberately unsigned. The signed-release workflow now fails instead of showing a misleading green success when Apple signing secrets are absent. A device-installable signed IPA requires a valid distribution certificate and a provisioning profile that includes the target device (or another appropriate distribution method).
