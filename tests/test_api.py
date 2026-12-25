@@ -107,3 +107,17 @@ def test_github_workflow_wait_returns_artifact_links(monkeypatch):
     assert data["conclusion"] == "success"
     assert data["artifacts"][0]["name"] == "iPhone IPA"
     assert data["artifacts"][0]["download_page_url"].endswith("/actions/runs/42/artifacts")
+
+
+def test_github_repository_allowlist(monkeypatch):
+    import pytest
+    from agent import tools
+
+    previous = tools.settings.github_allowed_repositories
+    object.__setattr__(tools.settings, "github_allowed_repositories", ("owner/allowed",))
+    try:
+        assert tools._repo({"repository": "owner/allowed"}) == "owner/allowed"
+        with pytest.raises(ValueError, match="outside GITHUB_ALLOWED_REPOSITORIES"):
+            tools._repo({"repository": "owner/other"})
+    finally:
+        object.__setattr__(tools.settings, "github_allowed_repositories", previous)
