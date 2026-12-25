@@ -59,7 +59,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="v1.2.0-build-${GITHUB_RUN_NUMBER}"
+          TAG="agent-center-v1.2.0-build-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" dist/AgentControlCenter-v1.2.0.zip \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
