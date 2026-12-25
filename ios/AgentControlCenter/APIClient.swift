@@ -1,5 +1,48 @@
 import Foundation
 import Combine
+import Security
+
+private enum KeychainSecret {
+    private static let service = Bundle.main.bundleIdentifier ?? "com.mustafa163m.agentcontrolcenter"
+    private static let account = "agent-control-center-server-key"
+
+    static func load() -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func save(_ value: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        if value.isEmpty {
+            SecItemDelete(query as CFDictionary)
+            return
+        }
+        let data = Data(value.utf8)
+        let attributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+        let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            var insertion = query
+            attributes.forEach { insertion[$0.key] = $0.value }
+            SecItemAdd(insertion as CFDictionary, nil)
+        }
+    }
+}
 
 struct ChatTurn: Codable {
     let role: String
@@ -88,7 +131,7 @@ final class APIClient: ObservableObject {
         didSet { UserDefaults.standard.set(baseURL, forKey: "serverURL") }
     }
     @Published var apiKey: String {
-        didSet { UserDefaults.standard.set(apiKey, forKey: "serverKey") }
+        didSet { KeychainSecret.save(apiKey) }
     }
 
     @Published private(set) var isConnected = false
@@ -97,7 +140,12 @@ final class APIClient: ObservableObject {
 
     init() {
         baseURL = UserDefaults.standard.string(forKey: "serverURL") ?? ""
-        apiKey = UserDefaults.standard.string(forKey: "serverKey") ?? ""
+        let legacyKey = UserDefaults.standard.string(forKey: "serverKey") ?? ""
+        apiKey = KeychainSecret.load() ?? legacyKey
+        if !legacyKey.isEmpty {
+            KeychainSecret.save(apiKey)
+            UserDefaults.standard.removeObject(forKey: "serverKey")
+        }
     }
 
     private func request<T: Decodable>(_ path: String, method: String = "GET", body: Data? = nil) async throws -> T {
