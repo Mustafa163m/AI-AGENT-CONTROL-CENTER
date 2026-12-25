@@ -47,8 +47,8 @@ async def health():
         "max_concurrency": settings.concurrency,
         "model": settings.model,
         "features": {
-            "chat": True,
-            "task_orchestration": True,
+            "chat": bool(settings.api_key),
+            "task_orchestration": bool(settings.api_key),
             "web_search": bool(settings.web_enabled and settings.tavily_key),
             "github": bool(settings.github_token),
             "video_generation": False,
