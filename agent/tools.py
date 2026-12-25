@@ -456,6 +456,7 @@ async def github_wait_workflow_run(raw):
                             "size_in_bytes": item.get("size_in_bytes"),
                             "expired": item.get("expired"),
                             "download_page_url": f"https://github.com/{repository}/actions/runs/{run_id}/artifacts",
+                            "archive_download_url": item.get("archive_download_url"),
                         })
             else:
                 artifact_note = "Run is still active; query this run again to collect the final artifacts."
