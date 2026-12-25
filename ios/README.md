@@ -4,7 +4,7 @@ Native SwiftUI iPhone client for the Agent Control Center backend (minimum iOS 1
 
 ## Features
 
-- A chat-first AI assistant backed by the OpenRouter model configured on the server; ordinary messages receive direct replies and multi-step requests are queued as tracked agent tasks.
+- A chat-first AI assistant backed by the OpenRouter model configured on the server; ordinary messages receive direct replies and multi-step requests are queued as tracked agent tasks. Chat/task availability is reported from the actual backend key configuration, not guessed by the app.
 - Live backend health and model status.
 - Task creation with configurable step limits.
 - Task search, status filters, auto-refresh, detailed results, event history, cancellation, and task-result reports inside chat.
