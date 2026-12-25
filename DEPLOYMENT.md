@@ -44,6 +44,17 @@ For access away from home, deploy the included Docker image to a trusted VPS/con
 
 A ZIP or GitHub Release cannot create a cloud server or hosting account. No hosting provider is preconfigured in this release, and no server URL is fabricated. The app can only connect after you deploy the backend to a host you control.
 
+## v3 personal account
+
+The v3 app includes a personal account sign-in:
+- The first account is created from the app's Settings screen.
+- When the backend is exposed on a network, account creation must be authorized with the server's `AGENT_API_KEY` in the Backend API Key field.
+- The server allows one personal owner account per database. Use the account email and password to sign in afterward.
+- Passwords are stored as salted PBKDF2-HMAC-SHA256 hashes; they are never stored as plaintext.
+- Sign-in sessions expire after 30 days, are stored hashed on the server, and are kept in the iOS Keychain on the phone. Login attempts are throttled.
+- The email is an account identifier; this release does not send email verification or password-reset messages. Keep the password safe.
+- Use HTTPS for remote hosting. The account system does not replace the required server-side `AGENT_API_KEY` protection.
+
 ## Troubleshooting
 
 - `401`: the app's Backend API Key does not exactly match `AGENT_API_KEY`.
