@@ -46,6 +46,7 @@ struct RootView: View {
     @StateObject private var api = APIClient()
     @State private var selectedTab: AppTab = .chat
     @AppStorage("appearance.mode") private var appearanceMode = "dark"
+    @AppStorage("appearance.accent") private var accentChoice = 0
 
     var body: some View {
         ZStack {
