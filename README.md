@@ -10,6 +10,8 @@ Self-hosted lead-agent orchestration with specialist delegation, persistent task
 - FastAPI dashboard and task API.
 - MCP stdio tools for Claude Desktop.
 - Optional Tavily web search and bounded public-page retrieval.
+- Conversational `/api/chat` endpoint that answers greetings and ordinary questions, or queues multi-step work.
+- Optional GitHub integration for repository inspection, branch creation, text-file commits, issues, and pull requests.
 
 Important: 5,000 is the logical pool size, not 5,000 separate model processes or concurrent inference sessions. Actual model calls are capped by MAX_CONCURRENCY and provider quotas. Free model availability depends on provider offerings and limits.
 
@@ -40,8 +42,11 @@ See .env.example. Key settings:
 - AGENT_MODEL: model identifier accepted by OpenRouter.
 - AGENT_POOL_SIZE: logical identities, 1–5000.
 - MAX_CONCURRENCY: simultaneous inference requests, 1–64.
-- AGENT_API_KEY: optional API authentication.
+- AGENT_API_KEY: optional API authentication for mobile/backend calls.
+- GITHUB_TOKEN: optional fine-grained GitHub token with only the repository permissions you need (Metadata read, Contents read/write, Issues read/write, Pull requests read/write).
 - ENABLE_WEB_SEARCH=true and TAVILY_API_KEY: optional web search.
+
+The mobile chat sends conversation messages to `/api/chat`. Multi-step requests become tracked tasks; the iOS client polls task state and displays the final report. Actual work is limited to configured integrations. Video generation is not included until a supported video provider is connected; a written concept or storyboard must never be presented as a rendered video.
 
 ## Scope and safety
 There is no universal access to every app or authenticated website. Each integration needs its own supported connector, credentials, and permissions. The initial build intentionally excludes unrestricted shell execution, login/CAPTCHA bypass, and unsupervised high-impact actions. See docs/ARCHITECTURE.md.
@@ -50,6 +55,6 @@ This is a functional initial foundation requiring local installation and configu
 
 ## Native iPhone app
 
-A SwiftUI iOS client is included in `ios/`. It provides a dashboard, task submission/history, agent list, and server settings. See [ios/README.md](ios/README.md) for Xcode build and signing steps.
+A native SwiftUI iOS client is included in `ios/`. It provides an AI chat-first home screen, task progress and final reports, dashboard, task history, agent list, and server settings. See [ios/README.md](ios/README.md) for Xcode build and signing steps.
 
 The app is MIT-licensed with the rest of the repository. It has no artificial app-side task-attempt cap; model-provider quotas, rate limits, and billing still apply. The app requires the backend to be running at a network-reachable URL.
