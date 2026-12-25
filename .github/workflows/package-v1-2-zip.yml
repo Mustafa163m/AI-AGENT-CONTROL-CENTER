@@ -58,12 +58,18 @@ jobs:
         run: |
           set -euo pipefail
           TAG="v1.2.0"
+          NOTES="Version 1.2.0 source bundle including the native iOS project, FastAPI backend, Docker deployment files, and setup helper. This ZIP is source/deployment material, not an installable iOS app. The backend still needs a computer or cloud host; see DEPLOYMENT.md. No private .env or API keys are included."
+          TITLE="Agent Control Center v1.2.0 — Source + Backend ZIP"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "::error::Release $TAG already exists. Refusing to overwrite a published version."
-            exit 1
+            RELEASE_ID="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId)"
+            gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" -X PATCH \
+              -f target_commitish="$GITHUB_SHA" -f name="$TITLE" -f body="$NOTES"
+            gh release upload "$TAG" dist/AgentControlCenter-v1.2.0.zip \
+              --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" dist/AgentControlCenter-v1.2.0.zip \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "$TITLE" \
+              --notes "$NOTES"
           fi
-          gh release create "$TAG" dist/AgentControlCenter-v1.2.0.zip \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --title "Agent Control Center v1.2.0 — Source + Backend ZIP" \
-            --notes "Version 1.2.0 source bundle including the native iOS project, FastAPI backend, Docker deployment files, and setup helper. This ZIP is source/deployment material, not an installable iOS app. The backend still needs a computer or cloud host; see DEPLOYMENT.md. No private .env or API keys are included."
