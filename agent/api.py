@@ -60,6 +60,8 @@ async def health():
 async def chat(body: ChatRequest, x_agent_key: str | None = Header(default=None)):
     """Answer ordinary chat or enqueue multi-step work."""
     auth(x_agent_key)
+    if not settings.api_key:
+        raise HTTPException(503, "OPENROUTER_API_KEY is not configured on the backend.")
     history = [
         {"role": turn.role, "content": turn.content[:6000]}
         for turn in body.history[-12:]
