@@ -1,7 +1,5 @@
-from types import SimpleNamespace
 from fastapi.testclient import TestClient
-from agent.api import app, engine
-import agent.api as api_module
+from agent.api import app, engine, settings
 
 
 def test_health_endpoint():
@@ -19,11 +17,13 @@ def test_chat_endpoint_answers_greeting(monkeypatch):
         return '{"intent":"chat","reply":"هلا بيك! شنو نشتغل اليوم؟","title":""}'
 
     monkeypatch.setattr(engine.llm, "ask", fake_ask)
-    monkeypatch.setattr(api_module, "settings", SimpleNamespace(
-        api_key="test-model-key", host="127.0.0.1", github_token="", auth=""
-    ))
-    with TestClient(app) as client:
-        response = client.post("/api/chat", json={"message": "هلا", "history": []})
+    previous_key = settings.api_key
+    object.__setattr__(settings, "api_key", "test-model-key")
+    try:
+        with TestClient(app) as client:
+            response = client.post("/api/chat", json={"message": "هلا", "history": []})
+    finally:
+        object.__setattr__(settings, "api_key", previous_key)
     assert response.status_code == 200
     data = response.json()
     assert data["kind"] == "chat"
@@ -46,3 +46,16 @@ def test_dashboard_endpoint():
         response = client.get("/")
         assert response.status_code == 200
         assert "Agent Control Center" in response.text
+
+
+
+def test_chat_requires_model_key():
+    previous_key = settings.api_key
+    object.__setattr__(settings, "api_key", "")
+    try:
+        with TestClient(app) as client:
+            response = client.post("/api/chat", json={"message": "هلا", "history": []})
+        assert response.status_code == 503
+        assert "OPENROUTER_API_KEY" in response.text
+    finally:
+        object.__setattr__(settings, "api_key", previous_key)
