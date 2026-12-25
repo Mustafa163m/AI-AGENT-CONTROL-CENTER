@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 struct TaskItem: Codable, Identifiable {
     let id: String
@@ -7,6 +8,18 @@ struct TaskItem: Codable, Identifiable {
     let status: String?
     let created_at: String?
     let updated_at: String?
+    let result: String?
+    let error: String?
+    let max_steps: Int?
+    let events: [TaskEvent]?
+}
+
+struct TaskEvent: Codable, Identifiable {
+    let id: Int
+    let task_id: String?
+    let at: String?
+    let kind: String
+    let detail: String
 }
 
 struct HealthInfo: Codable {
@@ -23,19 +36,27 @@ struct AgentPage: Codable {
 }
 
 struct AgentItem: Codable, Identifiable {
-    var id: String { name ?? role ?? UUID().uuidString }
-    let name: String?
-    let role: String?
-    let status: String?
+    let id: String
+    let role: String
+    let state: String
+}
+
+private struct CancelResponse: Decodable {
+    let cancelled: Bool
 }
 
 enum APIError: LocalizedError {
-    case invalidURL, server(String), unauthorized
+    case invalidURL
+    case server(String)
+    case unauthorized
+    case decoding
+
     var errorDescription: String? {
         switch self {
-        case .invalidURL: return "رابط الخادم غير صحيح."
+        case .invalidURL: return "رابط الخادم غير صحيح. تأكد من العنوان."
         case .server(let message): return message
-        case .unauthorized: return "مفتاح الوصول غير صحيح."
+        case .unauthorized: return "مفتاح الوصول غير صحيح. راجع AGENT_API_KEY في إعدادات الخادم."
+        case .decoding: return "وصل رد غير متوقع من الخادم. تأكد من أن إصدار الخادم محدث."
         }
     }
 }
@@ -49,20 +70,35 @@ final class APIClient: ObservableObject {
         didSet { UserDefaults.standard.set(apiKey, forKey: "serverKey") }
     }
 
+    @Published private(set) var isConnected = false
+    @Published private(set) var lastChecked: Date?
+
     init() {
         baseURL = UserDefaults.standard.string(forKey: "serverURL") ?? "http://127.0.0.1:8787"
         apiKey = UserDefaults.standard.string(forKey: "serverKey") ?? ""
     }
 
     private func request<T: Decodable>(_ path: String, method: String = "GET", body: Data? = nil) async throws -> T {
-        guard let root = URL(string: baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))),
-              let url = URL(string: path, relativeTo: root.appendingPathComponent("")) else { throw APIError.invalidURL }
+        let rootString = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let root = URL(string: rootString),
+              var components = URLComponents(url: root, resolvingAgainstBaseURL: false),
+              let endpoint = URLComponents(string: path) else {
+            throw APIError.invalidURL
+        }
+
+        let prefix = components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path
+        components.path = prefix + endpoint.path
+        components.queryItems = endpoint.queryItems
+        guard let url = components.url else { throw APIError.invalidURL }
+
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.timeoutInterval = 45
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
         if !apiKey.isEmpty { req.setValue(apiKey, forHTTPHeaderField: "X-Agent-Key") }
         req.httpBody = body
+
         let (data, response) = try await URLSession.shared.data(for: req)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 { throw APIError.unauthorized }
@@ -70,15 +106,42 @@ final class APIClient: ObservableObject {
             let message = String(data: data, encoding: .utf8) ?? "HTTP \(code)"
             throw APIError.server(message)
         }
-        return try JSONDecoder().decode(T.self, from: data)
+        do { return try JSONDecoder().decode(T.self, from: data) }
+        catch { throw APIError.decoding }
     }
 
-    func health() async throws -> HealthInfo { try await request("/api/health") }
-    func tasks() async throws -> [TaskItem] { try await request("/api/tasks?limit=100") }
-    func agents() async throws -> AgentPage { try await request("/api/agents?offset=0&limit=100") }
+    func health() async throws -> HealthInfo {
+        let value: HealthInfo = try await request("/api/health")
+        isConnected = value.ok
+        lastChecked = Date()
+        return value
+    }
 
-    func submit(_ prompt: String) async throws -> TaskItem {
-        let data = try JSONSerialization.data(withJSONObject: ["prompt": prompt])
+    func tasks() async throws -> [TaskItem] {
+        try await request("/api/tasks?limit=100")
+    }
+
+    func task(_ id: String) async throws -> TaskItem {
+        let safeID = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        return try await request("/api/tasks/\(safeID)")
+    }
+
+    func agents(offset: Int = 0, limit: Int = 100) async throws -> AgentPage {
+        try await request("/api/agents?offset=\(max(0, offset))&limit=\(min(100, max(1, limit)))")
+    }
+
+    func submit(_ prompt: String, title: String, maxSteps: Int) async throws -> TaskItem {
+        let payload: [String: Any] = [
+            "prompt": prompt,
+            "title": title,
+            "max_steps": max(1, min(20, maxSteps))
+        ]
+        let data = try JSONSerialization.data(withJSONObject: payload)
         return try await request("/api/tasks", method: "POST", body: data)
+    }
+
+    func cancel(_ id: String) async throws {
+        let safeID = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let _: CancelResponse = try await request("/api/tasks/\(safeID)/cancel", method: "POST")
     }
 }
