@@ -65,13 +65,25 @@ class Orchestrator:
             for number,step in enumerate(self.parse(plan,max_steps),1):
                 current=self.store.get(tid)
                 if not current or current["status"]=="cancelled":return
-                role=step.get("role","generalist");tool=step.get("tool","none");extra=""
-                if tool in TOOLS:
-                    try:extra=await TOOLS[tool](str(step.get("tool_input","")))
-                    except Exception as exc:extra=f"Tool error: {type(exc).__name__}: {exc}"
-                elif tool not in {"none",None,""}:extra=f"Tool unavailable: {tool}"
+                role=step.get("role","generalist")
+                if role not in ROLES: role="generalist"
+                tool=step.get("tool","none")
+                raw_input=step.get("tool_input","")
+                tool_input=json.dumps(raw_input,ensure_ascii=False) if isinstance(raw_input,(dict,list)) else str(raw_input)
+                extra=""
                 agent_id=f"{role}-{number:02d}"
                 self.store.event(tid,"delegated",agent_id+" assigned step.")
+                if tool in TOOLS:
+                    self.store.event(tid,"tool_started",agent_id+" started "+tool+".")
+                    try:
+                        extra=await TOOLS[tool](tool_input)
+                        self.store.event(tid,"tool_completed",agent_id+" completed "+tool+".")
+                    except Exception as exc:
+                        extra=f"Tool error: {type(exc).__name__}: {exc}"
+                        self.store.event(tid,"tool_failed",agent_id+" failed "+tool+": "+str(exc))
+                elif tool not in {"none",None,""}:
+                    extra=f"Tool unavailable: {tool}"
+                    self.store.event(tid,"tool_unavailable",agent_id+" requested unavailable tool "+str(tool)+".")
                 async with self.sem:
                     answer=await self.llm.ask([
                         {"role":"system","content":f"You are specialist {agent_id} ({role}). Perform only this step. State uncertainty and never claim actions you did not perform."},
