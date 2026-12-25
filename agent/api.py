@@ -1,6 +1,10 @@
 import hmac
 import json
 import re
+import hashlib
+import secrets
+import sqlite3
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse
@@ -13,6 +17,16 @@ from .orchestrator import Orchestrator
 store = Store(settings.database)
 engine = Orchestrator(store)
 app = FastAPI(title="Agent Control Center", version="3.0.0")
+
+
+class AccountRegister(BaseModel):
+    email: str = Field(min_length=5, max_length=254)
+    password: str = Field(min_length=10, max_length=128)
+
+
+class AccountLogin(BaseModel):
+    email: str = Field(min_length=5, max_length=254)
+    password: str = Field(min_length=1, max_length=128)
 
 
 class ChatTurn(BaseModel):
@@ -33,10 +47,88 @@ async def boot():
 
 def auth(key):
     network_exposed = settings.host not in {"127.0.0.1", "localhost", "::1"}
+    if settings.auth and hmac.compare_digest(settings.auth, key or ""):
+        return {"kind": "admin", "id": "admin"}
+    if key:
+        token_hash = hashlib.sha256(key.encode("utf-8")).hexdigest()
+        account = store.session_user(token_hash)
+        if account:
+            return {"kind": "user", **account}
     if (settings.github_token or network_exposed) and not settings.auth:
         raise HTTPException(503, "Set a strong AGENT_API_KEY before network access or GitHub integration.")
-    if settings.auth and not hmac.compare_digest(settings.auth, key or ""):
-        raise HTTPException(401, "Invalid X-Agent-Key")
+    if settings.auth:
+        raise HTTPException(401, "Invalid or expired X-Agent-Key")
+    return None
+
+
+def _password_digest(password, salt):
+    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 310_000).hex()
+
+
+def _normal_email(value):
+    email = value.strip().lower()
+    if not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", email):
+        raise HTTPException(422, "Enter a valid email address.")
+    return email
+
+
+def _issue_session(user):
+    token = secrets.token_urlsafe(36)
+    expires = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+    store.create_session(hashlib.sha256(token.encode("utf-8")).hexdigest(), user["id"], expires)
+    return {"access_token": token, "token_type": "bearer", "expires_at": expires,
+            "user": {"id": user["id"], "email": user["email"]}}
+
+
+@app.post("/api/auth/register")
+async def register_account(body: AccountRegister, x_agent_key: str | None = Header(default=None)):
+    actor = auth(x_agent_key)
+    if actor and actor.get("kind") != "admin":
+        raise HTTPException(403, "Only the server owner can create accounts.")
+    email = _normal_email(body.email)
+    salt = secrets.token_bytes(16)
+    password_hash = _password_digest(body.password, salt)
+    try:
+        user = store.create_user(email, salt.hex(), password_hash)
+    except sqlite3.IntegrityError:
+        raise HTTPException(409, "An account with this email already exists.")
+    return {"created": True, "user": user}
+
+
+@app.post("/api/auth/login")
+async def login_account(body: AccountLogin):
+    email = _normal_email(body.email)
+    user = store.user_by_email(email)
+    if not user:
+        raise HTTPException(401, "Email or password is incorrect.")
+    try:
+        salt = bytes.fromhex(user["password_salt"])
+    except ValueError:
+        raise HTTPException(500, "Stored account credentials are invalid.")
+    candidate = _password_digest(body.password, salt)
+    if not hmac.compare_digest(candidate, user["password_hash"]):
+        raise HTTPException(401, "Email or password is incorrect.")
+    return _issue_session(user)
+
+
+@app.get("/api/auth/me")
+async def current_account(x_agent_key: str | None = Header(default=None)):
+    actor = auth(x_agent_key)
+    if not actor:
+        raise HTTPException(401, "Sign in to continue.")
+    if actor["kind"] == "admin":
+        return {"id": "admin", "email": "Server owner", "role": "admin"}
+    return {"id": actor["id"], "email": actor["email"], "role": "user"}
+
+
+@app.post("/api/auth/logout")
+async def logout_account(x_agent_key: str | None = Header(default=None)):
+    actor = auth(x_agent_key)
+    if not actor:
+        raise HTTPException(401, "No active session.")
+    if actor["kind"] == "user":
+        store.revoke_session(hashlib.sha256(x_agent_key.encode("utf-8")).hexdigest())
+    return {"logged_out": True}
 
 
 @app.get("/api/health")
