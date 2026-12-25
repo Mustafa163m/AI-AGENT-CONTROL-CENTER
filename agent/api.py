@@ -46,6 +46,9 @@ async def health():
         "pool_size": settings.pool_size,
         "max_concurrency": settings.concurrency,
         "model": settings.model,
+        "authentication_required": bool(
+            settings.auth or settings.github_token or settings.host not in {"127.0.0.1", "localhost", "::1"}
+        ),
         "features": {
             "chat": bool(settings.api_key),
             "task_orchestration": bool(settings.api_key),
