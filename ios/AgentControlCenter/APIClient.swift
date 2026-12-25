@@ -92,6 +92,7 @@ final class APIClient: ObservableObject {
 
     @Published private(set) var isConnected = false
     @Published private(set) var lastChecked: Date?
+    @Published private(set) var healthInfo: HealthInfo?
 
     init() {
         baseURL = UserDefaults.standard.string(forKey: "serverURL") ?? ""
@@ -133,6 +134,7 @@ final class APIClient: ObservableObject {
     func health() async throws -> HealthInfo {
         let value: HealthInfo = try await request("/api/health")
         isConnected = value.ok
+        healthInfo = value
         lastChecked = Date()
         return value
     }
