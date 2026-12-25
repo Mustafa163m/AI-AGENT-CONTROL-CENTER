@@ -32,9 +32,9 @@ jobs:
           DERIVED_DATA="$RUNNER_TEMP/AgentControlCenterDerived"
           xcodebuild \
             -project ios/AgentControlCenter.xcodeproj \
-            -target AgentControlCenter \
+            -scheme AgentControlCenter \
             -configuration Release \
-            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
             -derivedDataPath "$DERIVED_DATA" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -53,6 +53,13 @@ jobs:
             echo "::error::The app bundle is incomplete or has an unexpected bundle identifier."
             exit 1
           fi
+          PLATFORM=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$APP_PATH/Info.plist")
+          ARCHS=$(xcrun lipo -archs "$APP_PATH/$EXECUTABLE")
+          if [[ "$PLATFORM" != "iPhoneOS" || " $ARCHS " != *" arm64 "* ]]; then
+            echo "::error::Expected a real arm64 iPhoneOS executable; got platform=$PLATFORM archs=$ARCHS."
+            exit 1
+          fi
+          echo "Verified iPhoneOS arm64 executable: $EXECUTABLE"
           mkdir -p "$RUNNER_TEMP/ipa/Payload" "$GITHUB_WORKSPACE/dist/ios"
           ditto "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/AgentControlCenter.app"
           cd "$RUNNER_TEMP/ipa"
