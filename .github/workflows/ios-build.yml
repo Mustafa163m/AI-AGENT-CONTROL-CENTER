@@ -1,4 +1,4 @@
-name: iOS build
+name: iOS build and validation
 on:
   push:
     paths:
@@ -10,14 +10,10 @@ on:
       - ".github/workflows/ios-build.yml"
   workflow_dispatch:
 jobs:
-  build-ios-simulator:
+  build-ios:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Install XcodeGen
-        run: brew install xcodegen
-      - name: Generate Xcode project
-        run: cd ios && xcodegen generate
       - name: Build for iOS Simulator
         run: |
           xcodebuild \
@@ -25,5 +21,14 @@ jobs:
             -scheme AgentControlCenter \
             -sdk iphonesimulator \
             -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+      - name: Build for real iPhone hardware
+        run: |
+          xcodebuild \
+            -project ios/AgentControlCenter.xcodeproj \
+            -scheme AgentControlCenter \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
             CODE_SIGNING_ALLOWED=NO \
             build
