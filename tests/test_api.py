@@ -69,3 +69,4 @@ def test_github_actions_tools_are_registered():
     assert "github_list_workflow_runs" in TOOLS
     assert "github_get_workflow_run" in TOOLS
     assert "github_workflow_artifacts" in TOOLS
+    assert "github_wait_workflow_run" in TOOLS
