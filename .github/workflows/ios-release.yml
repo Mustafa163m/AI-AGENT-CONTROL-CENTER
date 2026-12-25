@@ -34,9 +34,11 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Stop cleanly until signing credentials are configured
+      - name: Require actual Apple signing credentials
         if: steps.signing.outputs.ready != 'true'
-        run: echo "No signed IPA can be produced until the owner adds their signing credentials as repository secrets."
+        run: |
+          echo "::error::No signed IPA was produced. Add IOS_CERTIFICATE_BASE64, IOS_CERTIFICATE_PASSWORD, IOS_PROVISIONING_PROFILE_BASE64, and IOS_TEAM_ID repository secrets, then rerun this workflow."
+          exit 1
 
       - name: Install signing certificate and provisioning profile
         if: steps.signing.outputs.ready == 'true'
