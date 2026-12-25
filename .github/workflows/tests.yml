@@ -31,12 +31,11 @@ jobs:
           git archive --format=tar HEAD | tar -xf - -C bundle
           mkdir -p bundle/dist
           cp dist/* bundle/dist/
-          cd bundle
-          zip -qr ../agent-control-center-bundle.zip .
       - name: Upload install bundle
         uses: actions/upload-artifact@v4
         with:
           name: agent-control-center-bundle
-          path: agent-control-center-bundle.zip
+          path: bundle/
           if-no-files-found: error
+          include-hidden-files: true
           retention-days: 30
