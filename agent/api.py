@@ -32,6 +32,8 @@ async def boot():
 
 
 def auth(key):
+    if settings.github_token and not settings.auth:
+        raise HTTPException(503, "Set AGENT_API_KEY before enabling GitHub integration.")
     if settings.auth and not hmac.compare_digest(settings.auth, key or ""):
         raise HTTPException(401, "Invalid X-Agent-Key")
 
