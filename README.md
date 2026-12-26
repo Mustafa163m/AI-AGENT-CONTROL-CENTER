@@ -1,79 +1,67 @@
-# Agent Control Center v4.0.0
+# Agent Control Center v4 — Cloudflare production runtime
 
-A native SwiftUI iPhone control center connected to a durable AI task runtime. The v4 product consists of the iOS app in `ios/` and a native TypeScript Cloudflare Worker in `cloudflare/`.
+This is the production Cloudflare runtime for v4. It is a native TypeScript Cloudflare Worker using D1 and Cloudflare Queues. The original Python/FastAPI Docker backend remains separately available for self-hosted deployments.
 
-## Product capabilities
+## Architecture
 
-- Arabic-first, right-to-left SwiftUI interface for iPhone (iOS 16+).
-- AI chat that distinguishes direct conversation from multi-step work.
-- Durable task orchestration using Cloudflare Queues, with D1-backed task, event, retry and step history.
-- Specialist roles for planning, research, analysis, writing, coding, review and general work.
-- 5,000 logical agent identities. This is a directory/pool of identities, not 5,000 simultaneous compute workers.
-- Actual queue consumer concurrency is configured separately (default 8); task admission is bounded by `MAX_INFLIGHT_TASKS` (default 256).
-- Account registration/login, server-owner bootstrap, hashed sessions and Keychain-backed iOS session storage.
-- Live health/runtime metrics, task events, specialist outputs, final reports, cancellation and retry.
-- Optional web search (Tavily) and repository-scoped GitHub operations.
-- Appearance controls and persistent chat history.
+- Native TypeScript Worker handles the iOS REST API and integrations.
+- D1 stores the owner account, hashed sessions, tasks, events, step results, retries, and execution leases.
+- Cloudflare Queues deliver durable task-stage messages. Each message advances one persisted stage: plan, specialist/tool execution, or final synthesis.
+- Atomic D1 admission control caps queued plus running tasks at `MAX_INFLIGHT_TASKS` (default 256, bounded to 10,000). A full queue returns HTTP 429 with `Retry-After`; it never silently accepts unbounded work.
+- Queue consumers run with a configured concurrency of eight. The model provider has separate usage and rate limits.
+- D1 leases prevent concurrent deliveries from processing the same task stage. Completed tool results are persisted before the specialist response, reducing duplicate external side effects after retries.
+- Exhausted task deliveries are marked failed and routed to the dead-letter queue. The dead-letter consumer records the delivery and acknowledges it; the user can retry the failed task from iOS.
+- A one-minute scheduled recovery scan re-enqueues active tasks whose lease or queue handoff appears stalled, closing the crash window between D1 state transitions and Queue sends. Queue leases and attempt IDs make duplicate recovery deliveries safe.
+- The original Docker backend is not replaced.
 
-## Repository layout
+## One-time Cloudflare resources
 
-- `ios/`: native SwiftUI iPhone application and Xcode project.
-- `cloudflare/`: production v4 TypeScript Worker, D1 migrations, Queues configuration, tests and deployment script.
-- Python/FastAPI backend files outside `cloudflare/`: legacy self-hosted runtime retained for existing deployments; they are not the v4 Cloudflare runtime.
+1. The deployment script looks for a D1 database named `agent-control-center-v4`; if it does not exist, it creates it in the same account.
+2. It writes the actual database ID into the deployment checkout's `wrangler.jsonc`. The ID is not a secret.
+3. It ensures both task and dead-letter Queues exist before deploying.
+4. The Worker name is `agent-control-center-v4`.
 
-## Cloudflare production runtime
+## Workers Builds settings
 
-Connect this repository to Cloudflare Workers Builds and configure:
+Connect the repository and select branch `v4-development`.
 
-- Branch: `v4-development`
 - Root directory: `cloudflare`
 - Build command: `npm install --no-audit --no-fund`
 - Deploy command: `npm run deploy`
-- Preview builds: disabled until separate preview D1 and Queue resources are configured.
+- Preview builds: disabled until separate preview D1 and Queue resources are provisioned.
 
-The deployment script runs TypeScript checks and unit tests, finds or creates the D1 database, ensures task and dead-letter Queues exist, applies versioned migrations, uploads runtime secrets with the Worker, deploys it, and verifies the live `/api/health` endpoint.
+The build API token must be scoped to this Cloudflare account and include Account permissions for Workers Scripts: Edit, D1: Edit, and Queues: Edit. Keep the token in the Cloudflare Workers Builds API-token field; never put it in GitHub files or chat.
 
-Required Workers Builds secrets (mark each as Secret):
+## Secrets
 
-- `AGENT_API_KEY`: long random server-owner key. Used by the app to bootstrap the first owner account.
-- `OPENROUTER_API_KEY`: model-provider key, used only by the server.
+Add these under Workers Builds → Build variables and secrets, selecting Secret for each:
 
-Optional secrets:
+Required:
+- `AGENT_API_KEY`: a long, randomly generated server-owner key.
+- `OPENROUTER_API_KEY`: the model-provider key used by the server.
 
-- `GITHUB_TOKEN`: fine-grained GitHub integration token with only the necessary permissions.
-- `TAVILY_API_KEY`: web-search provider key.
+Optional:
+- `GITHUB_TOKEN`: enables GitHub repository, issue, branch, file, pull-request, release, and Actions tools. Restrict it to the intended repository and minimum permissions.
+- `TAVILY_API_KEY`: enables web search.
 
-GitHub operations fail closed unless `GITHUB_ALLOWED_REPOSITORIES` explicitly names the permitted `owner/repository`. The project configuration currently restricts this to `Mustafa163m/AI-AGENT-CONTROL-CENTER`.
+The deployment script writes supplied secrets to a short-lived, permission-restricted temporary file and uploads them with `npx wrangler secret bulk <temporary-file>` after the Worker deployment succeeds. Required values are checked before provisioning/deployment. The temporary file is deleted immediately after the upload and is never committed. Values are never committed to the repository. Do not paste secret values into chat.
 
-Do not put any secret in this repository, the iOS app, or ChatGPT messages. The app's server access-key field is for `AGENT_API_KEY`, never the OpenRouter key.
+## Deployment and migrations
 
-Cloudflare Free has product quotas and is not unlimited compute. The upstream model provider may impose separate rate limits or charges. A successful CI build is not proof that the backend is live: deployment is complete only after the Worker is deployed and the live health check reports `ok: true`.
+The deployment script runs type-checking and unit tests, validates required secrets, discovers or creates D1, ensures Queues exist, applies all pending D1 migrations, uploads runtime secrets, and deploys the Worker. It must run with a Cloudflare API token that has the required account permissions.
 
-## iOS build and unsigned IPA
+A successful build alone is not proof of readiness. The service is ready only when `/api/health` reports `ok: true`, D1's task schema is present, the Queue binding is available, and the model provider is configured.
 
-Open `ios/AgentControlCenter.xcodeproj` in Xcode and build the `AgentControlCenter` scheme for an iPhone device.
+## iOS API compatibility
 
-The GitHub Actions workflow **Validate Agent Control Center v4 iOS** builds the simulator target and a real iPhoneOS arm64 app, verifies the IPA archive, and uploads a build artifact. On a push to `v4-development`, it also publishes `AgentControlCenter-v4-unsigned.ipa` to a GitHub Release.
+The Worker implements the iOS contract: health, registration, login, current account, logout, chat, task creation/list/detail/retry/cancel, agent directory, and runtime metrics. Task and event data is persisted in D1. Task step history is preserved across retry attempts.
 
-The IPA is intentionally unsigned. It is a genuine iPhoneOS arm64 package, but it must be re-signed with an appropriate Apple certificate and matching provisioning profile before installation.
+The server is designed as a personal single-owner control center. Registration is a one-time owner bootstrap protected by the server key; it is not an open multi-tenant signup service.
 
-### One-time GitHub Release permission
+## Capacity and service limits
 
-The workflow requests `contents: write` to publish a Release. If GitHub returns HTTP 403, change the repository setting:
+Cloudflare Free is not unlimited compute. Workers, D1, Queues, and the upstream model provider each impose separate quotas and rate limits. Monitor usage and configure `MAX_INFLIGHT_TASKS` and Queue concurrency to match the selected account tier and model-provider limits. The default 256 is a queue-admission ceiling, not a promise that 256 tasks execute simultaneously. Eight Queue consumers are configured; each task can require multiple model calls and queue messages.
 
-1. Open **Settings → Actions → General**.
-2. Under **Workflow permissions**, select **Read and write permissions**.
-3. Save.
+## Feature boundaries
 
-The workflow's `permissions` block still narrows its token to repository contents. No personal access token needs to be shared in chat. See [GitHub's repository Actions settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository).
-
-## Agent tools and limits
-
-- GitHub tools are limited to the explicit repository allowlist.
-- Web search and public-page retrieval require the optional Tavily key and are size-bounded.
-- Video generation is not connected. The app and agent must not claim to have rendered a video.
-- Queue concurrency, task admission, Cloudflare quotas and model-provider limits are separate constraints.
-
-## Legacy Python backend
-
-The original FastAPI/SQLite backend remains available for self-hosted use. Its Docker instructions and environment settings apply only to that legacy runtime. For the v4 Cloudflare deployment, follow [cloudflare/README.md](cloudflare/README.md). For the iPhone app and its account/session behavior, see [ios/README.md](ios/README.md).
+GitHub and web search are disabled until their respective optional secrets are supplied. Video generation is not connected; the API reports it as unavailable and must not claim to render video. GitHub write operations are restricted by the configured repository allowlist.
