@@ -2,12 +2,14 @@ import type { Env } from "./types";
 
 function errorText(error: unknown): string { return error instanceof Error ? error.message : String(error); }
 function isPrivateHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
-  if (host.includes(":")) return true;
-  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
+  const rawHost = hostname.toLowerCase();
+  if (rawHost.includes(":")) return true; // Block IPv6, including mapped and link-local forms.
+  const host = rawHost.endsWith(".") ? rawHost.slice(0, -1) : rawHost;
+  if (host === "localhost" || host === "home.arpa" ||
+      host.endsWith(".localhost") || host.endsWith(".local") ||
       host.endsWith(".internal") || host.endsWith(".lan") || host.endsWith(".home") ||
       host.endsWith(".corp") || host.endsWith(".intranet") || host.endsWith(".test") ||
-      host.endsWith(".example") || host.endsWith(".invalid") || host === "home.arpa") return true;
+      host.endsWith(".example") || host.endsWith(".invalid")) return true;
   const octets = host.split(".");
   if (octets.length !== 4 || !octets.every(part => part.length > 0 && Number.isInteger(Number(part)) && Number(part) >= 0 && Number(part) <= 255)) return false;
   const [a, b, c] = octets.map(Number);
