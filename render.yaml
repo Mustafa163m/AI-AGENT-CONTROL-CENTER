@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: agent-control-center-v4
+    runtime: docker
+    plan: starter
+    region: frankfurt
+    branch: v4-development
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: "8787"
+      - key: DATABASE_PATH
+        value: /app/data/agent_center.db
+      - key: MAX_INFLIGHT_TASKS
+        value: "256"
+      - key: AGENT_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+    disk:
+      name: agent-center-data
+      mountPath: /app/data
+      sizeGB: 1
