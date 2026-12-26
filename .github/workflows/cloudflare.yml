@@ -35,20 +35,57 @@ jobs:
       - name: Validate Wrangler JSON configuration
         working-directory: cloudflare
         run: python -c "import json; json.load(open('wrangler.jsonc', encoding='utf-8'))"
-      - name: Validate D1 migration SQL
+      - name: Validate all D1 migrations and durable task history
         working-directory: cloudflare
         run: |
           python - <<'PY'
           import sqlite3
           from pathlib import Path
           db = sqlite3.connect(":memory:")
-          db.executescript(Path("migrations/0001_initial.sql").read_text())
+          migrations = sorted(Path("migrations").glob("*.sql"))
+          if not migrations:
+              raise SystemExit("No D1 migrations found.")
+          for migration in migrations:
+              db.executescript(migration.read_text(encoding="utf-8"))
           expected = {"users", "sessions", "auth_attempts", "tasks", "events", "task_steps"}
           actual = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
           missing = expected - actual
           if missing:
               raise SystemExit(f"Missing D1 tables: {sorted(missing)}")
-          print("D1 migration schema validated.")
+          task_columns = {row[1] for row in db.execute("PRAGMA table_info(tasks)")}
+          step_columns = {row[1] for row in db.execute("PRAGMA table_info(task_steps)")}
+          if not {"attempts", "workflow_instance_id"}.issubset(task_columns):
+              raise SystemExit("Task retry metadata is missing.")
+          if "attempt" not in step_columns:
+              raise SystemExit("Task-step attempt history migration is missing.")
+          db.execute("INSERT INTO tasks(id,title,prompt,status,created_at,updated_at) VALUES('t','t','p','queued','now','now')")
+          db.execute("INSERT INTO task_steps(id,task_id,attempt,ordinal,agent_id,role,instruction,status) VALUES('s0','t',0,1,'a','writer','first','completed')")
+          db.execute("INSERT INTO task_steps(id,task_id,attempt,ordinal,agent_id,role,instruction,status) VALUES('s1','t',1,1,'a','writer','retry','completed')")
+          if db.execute("SELECT COUNT(*) FROM task_steps WHERE task_id='t'").fetchone()[0] != 2:
+              raise SystemExit("Task retries did not preserve separate step history.")
+          print(f"Validated {len(migrations)} D1 migrations and retry history.")
+          PY
+      - name: Validate Worker bindings and runtime contract
+        working-directory: cloudflare
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          config = json.loads(Path("wrangler.jsonc").read_text(encoding="utf-8"))
+          source = Path("worker.py").read_text(encoding="utf-8")
+          flags = set(config.get("compatibility_flags", []))
+          if not {"python_workers", "python_workflows"}.issubset(flags):
+              raise SystemExit("Python Workers/Workflows compatibility flags are required.")
+          workflows = config.get("workflows", [])
+          if not any(x.get("binding") == "AGENT_TASK_WORKFLOW" and x.get("class_name") == "AgentTaskWorkflow" for x in workflows):
+              raise SystemExit("The task Workflow binding does not match the exported class.")
+          if "class AgentTaskWorkflow(WorkflowEntrypoint)" not in source:
+              raise SystemExit("AgentTaskWorkflow class is missing.")
+          if "httpx2" not in source or "request.js_object" not in source:
+              raise SystemExit("Cloudflare-compatible HTTP/ASGI adapters are missing.")
+          if "REPLACE_WITH_D1_DATABASE_ID" not in config["d1_databases"][0]["database_id"]:
+              raise SystemExit("A real D1 database ID must be configured before deployment.")
+          print("Worker configuration and runtime contract validated.")
           PY
       - name: Validate PyWrangler CLI
         working-directory: cloudflare
