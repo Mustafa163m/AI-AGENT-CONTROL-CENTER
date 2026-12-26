@@ -1,0 +1,75 @@
+from types import SimpleNamespace
+
+import pytest
+
+from worker import _github_repository, _public_http_url, _tool_args, app, password_hash
+
+
+def test_tool_args_accepts_structured_json():
+    assert _tool_args('{"query":"Iraq"}') == {"query": "Iraq"}
+    assert _tool_args({"repository": "owner/repo"}) == {"repository": "owner/repo"}
+
+
+def test_tool_args_rejects_non_object_json():
+    with pytest.raises(ValueError):
+        _tool_args('["not", "an", "object"]')
+
+
+@pytest.mark.parametrize("url", [
+    "file:///etc/passwd",
+    "http://localhost/",
+    "http://127.0.0.1/",
+    "http://10.0.0.1/",
+    "http://192.168.1.1/",
+    "http://service.local/",
+    "http://service.internal/",
+])
+def test_public_page_url_blocks_local_and_private_targets(url):
+    with pytest.raises(ValueError):
+        _public_http_url(url)
+
+
+def test_public_page_url_accepts_https_hostname():
+    assert _public_http_url("https://example.com/path") == "https://example.com/path"
+
+
+def test_github_repository_enforces_allowlist():
+    settings = SimpleNamespace(
+        GITHUB_TOKEN="configured-token",
+        GITHUB_ALLOWED_REPOSITORIES="owner/allowed, another/repo",
+    )
+    assert _github_repository({"repository": "owner/allowed"}, settings) == "owner/allowed"
+    with pytest.raises(ValueError):
+        _github_repository({"repository": "owner/other"}, settings)
+
+
+def test_github_repository_requires_token():
+    settings = SimpleNamespace(GITHUB_TOKEN="", GITHUB_ALLOWED_REPOSITORIES="")
+    with pytest.raises(RuntimeError):
+        _github_repository({"repository": "owner/repo"}, settings)
+
+
+def test_password_hash_is_salted_and_deterministic():
+    salt = "00112233445566778899aabbccddeeff"
+    first = password_hash("long-test-password", salt)
+    assert first == password_hash("long-test-password", salt)
+    assert first != password_hash("different-password", salt)
+
+
+def test_ios_api_contract_routes_exist():
+    paths = {route.path for route in app.routes}
+    expected = {
+        "/api/health",
+        "/api/auth/register",
+        "/api/auth/login",
+        "/api/auth/me",
+        "/api/auth/logout",
+        "/api/chat",
+        "/api/tasks",
+        "/api/tasks/{task_id}",
+        "/api/tasks/{task_id}/retry",
+        "/api/tasks/{task_id}/cancel",
+        "/api/agents",
+        "/api/runtime",
+    }
+    assert expected.issubset(paths)
