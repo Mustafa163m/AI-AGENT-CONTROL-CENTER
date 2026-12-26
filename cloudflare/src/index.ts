@@ -2,15 +2,15 @@ import type { Env, TaskRow, StepRow, QueueBatch, TaskMessage } from "./types";
 import { HttpError } from "./types";
 import { dbRun, dbFirst, dbAll, isoNow, readBody, requireActor, registerAccount, loginAccount, logoutAccount } from "./security";
 import { openRouter, extractJsonObject } from "./llm";
-import { createTask, publicTask, processTaskMessage, failTaskAfterRetries } from "./tasks";
+import { createTask, publicTask, processTaskMessage, failTaskAfterRetries, maxInflightTasks } from "./tasks";
 
 const headers = {
   "content-type": "application/json; charset=utf-8",
   "cache-control": "no-store",
   "x-content-type-options": "nosniff"
 };
-function json(data: unknown, status = 200): Response {
-  return new Response(JSON.stringify(data), { status, headers });
+function json(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(data), { status, headers: { ...headers, ...extraHeaders } });
 }
 function boundedInteger(value: unknown, fallback: number, minimum: number, maximum: number): number {
   const number = Number(value);
@@ -19,7 +19,10 @@ function boundedInteger(value: unknown, fallback: number, minimum: number, maxim
 }
 async function health(env: Env): Promise<Response> {
   let databaseOk = false;
-  try { databaseOk = !!(await dbFirst<{ ok: number }>(env.DB, "SELECT 1 AS ok")); } catch { databaseOk = false; }
+  try {
+    databaseOk = !!(await dbFirst<{ name: string }>(
+      env.DB, "SELECT name FROM sqlite_master WHERE type='table' AND name='tasks'"));
+  } catch { databaseOk = false; }
   const provider = !!env.OPENROUTER_API_KEY;
   const queue = !!env.TASK_QUEUE;
   const adminKey = !!env.AGENT_API_KEY;
@@ -31,6 +34,7 @@ async function health(env: Env): Promise<Response> {
     model: env.AGENT_MODEL || "openrouter/auto",
     pool_size: 5000,
     max_concurrency: boundedInteger(env.MAX_CONCURRENCY, 8, 1, 100),
+    max_inflight_tasks: maxInflightTasks(env),
     authentication_required: true,
     configuration: { admin_key: adminKey, model_provider: provider },
     features: {
@@ -109,9 +113,19 @@ async function taskRoute(request: Request, env: Env, taskId: string, action: str
     const changed = await dbRun(env.DB,
       "UPDATE tasks SET status='queued',stage='plan',progress_index=0,plan_json=NULL,attempts=?," +
       "result=NULL,error=NULL,lease_token=NULL,lease_expires_at=NULL,updated_at=? " +
-      "WHERE id=? AND attempts=? AND status IN ('failed','cancelled')",
-      nextAttempt, isoNow(), taskId, task.attempts);
-    if (!changed) throw new HttpError(409, "Task state changed; refresh and retry.");
+      "WHERE id=? AND attempts=? AND status IN ('failed','cancelled') " +
+      "AND (SELECT COUNT(*) FROM tasks WHERE status IN ('queued','running') AND id<>?) < ?",
+      nextAttempt, isoNow(), taskId, task.attempts, taskId, maxInflightTasks(env));
+    if (!changed) {
+      const count = await dbFirst<{ count: number }>(env.DB,
+        "SELECT COUNT(*) AS count FROM tasks WHERE status IN ('queued','running')");
+      if (Number(count?.count ?? 0) >= maxInflightTasks(env)) {
+        throw new HttpError(429, "وصل الخادم إلى الحد الأقصى للمهام النشطة والمنتظرة. أعد المحاولة بعد توفر مساحة.", {
+          "Retry-After": "10"
+        });
+      }
+      throw new HttpError(409, "Task state changed; refresh and retry.");
+    }
     await dbRun(env.DB, "INSERT INTO events(task_id,at,kind,detail) VALUES(?,?,?,?)",
       taskId, isoNow(), "retry_requested", "A new task attempt was queued.");
     try { await env.TASK_QUEUE.send({ task_id: taskId, attempt: nextAttempt }); }
@@ -163,11 +177,16 @@ async function runtime(request: Request, env: Env): Promise<Response> {
     env.DB, "SELECT status,COUNT(*) AS count FROM tasks GROUP BY status");
   const byStatus = Object.fromEntries(counts.map(item => [item.status, Number(item.count)])) as Record<string, number>;
   const active = byStatus.running ?? 0;
+  const queued = byStatus.queued ?? 0;
+  const inflight = active + queued;
+  const maximum = maxInflightTasks(env);
   return json({
     api_version: "4.0.0-cloudflare-ts",
     runtime: {
       worker_coroutines: active, max_concurrency: boundedInteger(env.MAX_CONCURRENCY, 8, 1, 100),
-      active_tasks: active, queued_tasks: byStatus.queued ?? 0,
+      active_tasks: active, queued_tasks: queued,
+      inflight_tasks: inflight, max_inflight_tasks: maximum,
+      available_task_slots: Math.max(0, maximum - inflight), saturated: inflight >= maximum,
       logical_agent_identities: 5000, worker_kind: "cloudflare-queues-ga"
     }
   });
@@ -185,7 +204,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (path === "/api/chat" && method === "POST") return chat(request, env);
   if (path === "/api/tasks" && method === "POST") return submitTask(request, env);
   if (path === "/api/tasks" && method === "GET") return listTasks(request, env);
-  const match = path.match(/^\/api\/tasks\/([^/]+)(?:\/(retry|cancel))?$/);
+  const match = path.match(/^\\/api\\/tasks\\/([^/]+)(?:\\/(retry|cancel))?$/);
   if (match) {
     let taskId = "";
     try { taskId = decodeURIComponent(match[1]); }
@@ -198,6 +217,11 @@ async function route(request: Request, env: Env): Promise<Response> {
 }
 async function handleQueue(batch: QueueBatch<TaskMessage>, env: Env): Promise<void> {
   for (const message of batch.messages) {
+    if (batch.queue.endsWith("-dead-letter")) {
+      console.error("Task reached the dead-letter queue", message.body?.task_id, message.attempts);
+      message.ack();
+      continue;
+    }
     try {
       const retryAfter = await processTaskMessage(message.body, env);
       if (retryAfter !== null) message.retry({ delaySeconds: retryAfter });
@@ -216,7 +240,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     try { return await route(request, env); }
     catch (error) {
-      if (error instanceof HttpError) return json({ detail: error.message }, error.status);
+      if (error instanceof HttpError) return json({ detail: error.message }, error.status, error.headers);
       console.error("API request failed", error instanceof Error ? error.message : String(error));
       return json({ detail: "Internal server error." }, 500);
     }
