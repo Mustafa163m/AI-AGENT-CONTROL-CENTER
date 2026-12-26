@@ -141,6 +141,16 @@ async def logout_account(x_agent_key: str | None = Header(default=None)):
     return {"logged_out": True}
 
 
+@app.get("/api/runtime")
+async def runtime_status(x_agent_key: str | None = Header(default=None)):
+    """Expose authenticated live scheduler metrics for the control-room dashboard."""
+    auth(x_agent_key)
+    return {
+        "api_version": "4.0.0-dev",
+        "runtime": engine.runtime_snapshot(),
+    }
+
+
 @app.get("/api/health")
 async def health():
     return {
