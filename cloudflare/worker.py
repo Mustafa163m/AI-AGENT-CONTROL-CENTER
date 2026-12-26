@@ -320,7 +320,7 @@ async def retry_task(task_id: str, request: Request,
         raise HTTPException(404, "Task not found")
     if task["status"] not in {"failed", "cancelled"}:
         raise HTTPException(409, "Only failed or cancelled tasks can be retried.")
-    await run(database, "UPDATE tasks SET status='queued',result=NULL,error=NULL,updated_at=? WHERE id=?",
+    await run(database, "UPDATE tasks SET status='queued',result=NULL,error=NULL,lease_expires_at=NULL,updated_at=? WHERE id=?",
               now(), task_id)
     await run(database, "INSERT INTO events(task_id,at,kind,detail) VALUES(?,?,?,?)",
               task_id, now(), "retry_requested", "Task retry queued.")
@@ -346,7 +346,7 @@ async def cancel_task(task_id: str, request: Request,
     task = await first(database, "SELECT id FROM tasks WHERE id=?", task_id)
     if not task:
         raise HTTPException(404, "Task not found")
-    await run(database, "UPDATE tasks SET status='cancelled',updated_at=? WHERE id=?", now(), task_id)
+    await run(database, "UPDATE tasks SET status='cancelled',lease_expires_at=NULL,updated_at=? WHERE id=?", now(), task_id)
     await run(database, "INSERT INTO events(task_id,at,kind,detail) VALUES(?,?,?,?)",
               task_id, now(), "cancelled", "Cancellation requested.")
     return {"cancelled": True}
@@ -521,9 +521,13 @@ async def process_task(settings, database, task_id):
     task = await first(database, "SELECT * FROM tasks WHERE id=?", task_id)
     if not task or task["status"] in {"completed", "cancelled"}:
         return
+    lease_until = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
     claim = await run(database,
-        "UPDATE tasks SET status='running',error=NULL,updated_at=? WHERE id=? AND status IN ('queued','failed')",
-        now(), task_id)
+        """UPDATE tasks SET status='running',error=NULL,lease_expires_at=?,
+           attempts=attempts+1,updated_at=?
+           WHERE id=? AND (status IN ('queued','failed') OR
+             (status='running' AND lease_expires_at IS NOT NULL AND lease_expires_at<=?))""",
+        lease_until, now(), task_id, now())
     if int(getattr(claim.meta, "changes", 0)) == 0:
         return
     await run(database,
@@ -551,6 +555,9 @@ async def process_task(settings, database, task_id):
             current = await first(database, "SELECT status FROM tasks WHERE id=?", task_id)
             if not current or current["status"] == "cancelled":
                 return
+            lease_until = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
+            await run(database, "UPDATE tasks SET lease_expires_at=?,updated_at=? WHERE id=? AND status='running'",
+                      lease_until, now(), task_id)
             role = str(step.get("role","generalist"))
             if role not in {"planner","researcher","analyst","writer","coder","reviewer","generalist"}:
                 role = "generalist"
@@ -587,12 +594,12 @@ async def process_task(settings, database, task_id):
         final = await model_call(settings, [
             {"role":"system","content":"Synthesize the specialist work. Clearly disclose limitations; never claim external actions that were not performed."},
             {"role":"user","content":task["prompt"]+"\n"+json.dumps(results,ensure_ascii=False)}])
-        await run(database, "UPDATE tasks SET status='completed',result=?,updated_at=? WHERE id=?",
+        await run(database, "UPDATE tasks SET status='completed',result=?,lease_expires_at=NULL,updated_at=? WHERE id=?",
                   final[:30000], now(), task_id)
         await run(database, "INSERT INTO events(task_id,at,kind,detail) VALUES(?,?,?,?)",
                   task_id, now(), "completed", "Final response ready.")
     except Exception as exc:
-        await run(database, "UPDATE tasks SET status='failed',error=?,updated_at=? WHERE id=?",
+        await run(database, "UPDATE tasks SET status='failed',error=?,lease_expires_at=NULL,updated_at=? WHERE id=?",
                   f"{type(exc).__name__}: {exc}"[:2000], now(), task_id)
         await run(database, "INSERT INTO events(task_id,at,kind,detail) VALUES(?,?,?,?)",
                   task_id, now(), "error", str(exc)[:2000])
@@ -614,3 +621,17 @@ class Default(WorkerEntrypoint):
                 message.ack()
             except Exception:
                 message.retry()
+
+    async def scheduled(self, controller, env, ctx):
+        """Recover tasks whose consumer invocation ended before recording completion."""
+        expired = await rows(env.DB,
+            "SELECT id FROM tasks WHERE status='running' AND lease_expires_at IS NOT NULL AND lease_expires_at<=? LIMIT 50",
+            now())
+        for item in expired:
+            task_id = item["id"]
+            await run(env.DB,
+                "UPDATE tasks SET status='queued',lease_expires_at=NULL,error='Recovered after worker lease expired.',updated_at=? WHERE id=? AND status='running' AND lease_expires_at<=?",
+                now(), task_id, now())
+            await run(env.DB, "INSERT INTO events(task_id,at,kind,detail) VALUES(?,?,?,?)",
+                task_id, now(), "recovered", "Task re-queued after an expired execution lease.")
+            await env.TASK_QUEUE.send({"task_id": task_id})
