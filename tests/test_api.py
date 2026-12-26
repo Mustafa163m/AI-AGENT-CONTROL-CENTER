@@ -214,3 +214,18 @@ def test_account_register_login_and_logout(monkeypatch, tmp_path):
     finally:
         object.__setattr__(settings, "auth", previous_auth)
         object.__setattr__(settings, "host", previous_host)
+
+
+def test_runtime_endpoint_reports_real_worker_and_queue_metrics():
+    with TestClient(app) as client:
+        response = client.get("/api/runtime")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["api_version"] == "4.0.0-dev"
+        runtime = data["runtime"]
+        assert runtime["worker_kind"] == "asyncio-coroutine"
+        assert runtime["worker_coroutines"] == settings.concurrency
+        assert runtime["max_concurrency"] == settings.concurrency
+        assert runtime["logical_agent_identities"] == settings.pool_size
+        assert isinstance(runtime["active_tasks"], int)
+        assert isinstance(runtime["queued_tasks"], int)
