@@ -44,7 +44,7 @@ export function publicTask(task: TaskRow): Record<string, unknown> {
   };
 }
 export async function processTaskMessage(message: TaskMessage, env: Env): Promise<number | null> {
-  if (!message || typeof message.task_id !== "string" || !Number.isInteger(message.attempt)) return;
+  if (!message || typeof message.task_id !== "string" || !Number.isInteger(message.attempt)) return null;
   const taskId = message.task_id;
   const leaseToken = crypto.randomUUID();
   const stamp = isoNow();
@@ -66,7 +66,7 @@ export async function processTaskMessage(message: TaskMessage, env: Env): Promis
   }
   try {
     const task = await dbFirst<TaskRow>(env.DB, "SELECT * FROM tasks WHERE id=?", taskId);
-    if (!task || task.attempts !== message.attempt || task.status === "cancelled") return;
+    if (!task || task.attempts !== message.attempt || task.status === "cancelled") return null;
     if (task.stage === "plan") {
       const raw = await openRouter(env, [
         { role: "system", content:
@@ -81,7 +81,7 @@ export async function processTaskMessage(message: TaskMessage, env: Env): Promis
         await addEvent(env, taskId, "plan_created", "The task plan was saved for durable execution.");
         await enqueueNext(env, taskId, message.attempt);
       }
-      return;
+      return null;
     }
     const plan = task.plan_json ? JSON.parse(task.plan_json) as PlanStep[] : [];
     const ordinal = task.progress_index + 1;
@@ -140,7 +140,7 @@ export async function processTaskMessage(message: TaskMessage, env: Env): Promis
         "UPDATE tasks SET stage=?,progress_index=?,lease_token=NULL,lease_expires_at=NULL,updated_at=? WHERE id=? AND lease_token=?",
         [nextStage, nextIndex]);
       if (changed) await enqueueNext(env, taskId, message.attempt);
-      return;
+      return null;
     }
     if (task.stage === "final") {
       const completed = await dbAll<StepRow>(env.DB,
@@ -158,7 +158,7 @@ export async function processTaskMessage(message: TaskMessage, env: Env): Promis
         "WHERE id=? AND attempts=? AND lease_token=?",
         raw.slice(0, 30000), isoNow(), taskId, message.attempt, leaseToken);
       if (changed) await addEvent(env, taskId, "completed", "Final response is ready.");
-      return;
+      return null;
     }
     throw new Error("Unknown task execution stage: " + task.stage);
   } catch (error) {
