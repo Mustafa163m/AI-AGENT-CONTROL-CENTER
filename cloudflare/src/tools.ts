@@ -2,12 +2,12 @@ import type { Env } from "./types";
 
 function errorText(error: unknown): string { return error instanceof Error ? error.message : String(error); }
 function isPrivateHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\\[|\\]$/g, "").replace(/\\.$/, "");
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
   if (host.includes(":")) return true; // IPv6 is intentionally excluded to avoid mapped/link-local ambiguity.
   if (["localhost", "home.arpa"].includes(host) ||
       [".localhost", ".local", ".internal", ".lan", ".home", ".corp", ".intranet", ".test", ".example", ".invalid"].some(suffix => host.endsWith(suffix))) return true;
   const parts = host.split(".");
-  if (parts.length === 4 && parts.every(part => /^\\d+$/.test(part) && Number(part) >= 0 && Number(part) <= 255)) {
+  if (parts.length === 4 && parts.every(part => /^\d+$/.test(part) && Number(part) >= 0 && Number(part) <= 255)) {
     const [a, b, c] = parts.map(Number);
     if (a === 0 || a === 10 || a === 127 || a >= 224 || (a === 169 && b === 254) ||
         (a === 172 && b >= 16 && b <= 31) || (a === 192 && (b === 168 || b === 0 || (b === 2 && c === 0) || (b === 88 && c === 99))) ||
@@ -26,7 +26,7 @@ export function safePublicUrl(value: unknown): string {
 }
 export function repositoryName(env: Env, args: Record<string, unknown>): string {
   const repository = String(args.repository ?? "").trim();
-  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) throw new Error("repository must use owner/name format.");
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository) || repository.split("/").some(part => part === "." || part === "..")) throw new Error("repository must use owner/name format.");
   const allowed = (env.GITHUB_ALLOWED_REPOSITORIES ?? "").split(",").map(item => item.trim().toLowerCase()).filter(Boolean);
   if (!allowed.length || !allowed.includes(repository.toLowerCase())) {
     throw new Error("Repository is not in the configured GitHub allowlist.");
