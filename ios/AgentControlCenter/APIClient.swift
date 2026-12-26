@@ -93,6 +93,7 @@ struct TaskStep: Codable, Identifiable {
     let role: String
     let instruction: String
     let tool: String
+    let tool_result: String?
     let status: String
     let result: String?
     let error: String?
@@ -174,7 +175,7 @@ enum APIError: LocalizedError {
         switch self {
         case .invalidURL: return "رابط الخادم غير صحيح. تأكد من العنوان."
         case .server(let message): return message
-        case .unauthorized: return "مفتاح الوصول غير صحيح. راجع AGENT_API_KEY في إعدادات الخادم."
+        case .unauthorized: return "جلسة الدخول منتهية أو مفتاح الوصول غير صحيح. سجّل الدخول مجدداً أو راجع إعدادات الخادم."
         case .decoding: return "وصل رد غير متوقع من الخادم. تأكد من أن إصدار الخادم محدث."
         }
     }
@@ -237,7 +238,10 @@ final class APIClient: ObservableObject {
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 { throw APIError.unauthorized }
         guard (200..<300).contains(code) else {
-            let message = String(data: data, encoding: .utf8) ?? "HTTP \(code)"
+            let decoded = try? JSONDecoder().decode(ServerErrorResponse.self, from: data)
+            let message = decoded?.detail ?? decoded?.message
+                ?? String(data: data, encoding: .utf8)
+                ?? "HTTP \(code)"
             throw APIError.server(message)
         }
         do { return try JSONDecoder().decode(T.self, from: data) }
