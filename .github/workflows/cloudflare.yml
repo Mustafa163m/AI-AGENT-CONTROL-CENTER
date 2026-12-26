@@ -28,7 +28,10 @@ jobs:
         run: uv sync --group dev
       - name: Compile Worker source
         working-directory: cloudflare
-        run: uv run python -m compileall -q worker.py
+        run: uv run python -m compileall -q worker.py tests
+      - name: Run Cloudflare Worker unit and contract tests
+        working-directory: cloudflare
+        run: uv run pytest -q
       - name: Validate Wrangler JSON configuration
         working-directory: cloudflare
         run: python -c "import json; json.load(open('wrangler.jsonc', encoding='utf-8'))"
