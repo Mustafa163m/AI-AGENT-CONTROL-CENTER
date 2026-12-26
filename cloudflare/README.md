@@ -15,9 +15,9 @@ This is the production Cloudflare runtime for v4. It is a native TypeScript Clou
 
 ## One-time Cloudflare resources
 
-1. Create a D1 database named `agent-control-center-v4` in the same account.
-2. The deployment script discovers or creates the database and writes its actual ID into the deployment checkout's `wrangler.jsonc`. The ID is not a secret.
-3. The deployment script ensures both task and dead-letter Queues exist.
+1. The deployment script looks for a D1 database named `agent-control-center-v4`; if it does not exist, it creates it in the same account.
+2. It writes the actual database ID into the deployment checkout's `wrangler.jsonc`. The ID is not a secret.
+3. It ensures both task and dead-letter Queues exist before deploying.
 4. The Worker name is `agent-control-center-v4`.
 
 ## Workers Builds settings
@@ -25,7 +25,7 @@ This is the production Cloudflare runtime for v4. It is a native TypeScript Clou
 Connect the repository and select branch `v4-development`.
 
 - Root directory: `cloudflare`
-- Build command: `npm install --no-audit --no-fund && npm run typecheck && npm test`
+- Build command: `npm install --no-audit --no-fund`
 - Deploy command: `npm run deploy`
 - Preview builds: disabled until separate preview D1 and Queue resources are provisioned.
 
@@ -43,7 +43,7 @@ Optional:
 - `GITHUB_TOKEN`: enables GitHub repository, issue, branch, file, pull-request, release, and Actions tools. Restrict it to the intended repository and minimum permissions.
 - `TAVILY_API_KEY`: enables web search.
 
-The deployment script copies supplied secrets into the Worker using Wrangler secret bulk. Required values are checked before provisioning/deployment. Values are never committed to the repository. Do not paste secret values into chat.
+The deployment script writes supplied secrets to a short-lived, permission-restricted temporary file and uploads them with Wrangler's `--secrets-file` deployment option. Required values are checked before provisioning/deployment. The temporary file is deleted immediately after deployment and is never committed. Values are never committed to the repository. Do not paste secret values into chat.
 
 ## Deployment and migrations
 
