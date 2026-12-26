@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: agent-center-v4-ios-validation
@@ -84,3 +84,22 @@ jobs:
           path: dist/ios/AgentControlCenter-v4-unsigned.ipa
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish v4 unsigned IPA to GitHub Release
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/v4-development'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="ios-unsigned-v4.0.0-build-${GITHUB_RUN_NUMBER}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/ios/AgentControlCenter-v4-unsigned.ipa --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" \
+              dist/ios/AgentControlCenter-v4-unsigned.ipa \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Agent Control Center iOS v4.0.0 — unsigned build ${GITHUB_RUN_NUMBER}" \
+              --notes "Native SwiftUI iPhone app v4.0.0. Built for iPhoneOS arm64 and validated against the iOS simulator build target. This IPA is unsigned and must be re-signed with a matching Apple certificate and provisioning profile before installation. The Cloudflare backend must be deployed and configured separately."
+          fi
+          echo "Published v4 release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG"
