@@ -53,7 +53,7 @@ jobs:
             '["wrangler", "d1", "create"',
             "npx wrangler queues create",
             "npx wrangler d1 migrations apply",
-            "npx wrangler secret bulk",
+            "npx wrangler deploy --secrets-file",
             "npx wrangler deploy"
           ];
           for (const required of deploymentCommands) {
