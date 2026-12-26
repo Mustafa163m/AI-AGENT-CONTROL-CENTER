@@ -63,3 +63,8 @@ The backend service is part of this repository and can be started with `bash scr
 A native SwiftUI iOS client is included in `ios/`. It provides an AI chat-first home screen, task progress and final reports, dashboard, task history, agent list, and server settings. See [ios/README.md](ios/README.md) for Xcode build and signing steps.
 
 The app is MIT-licensed with the rest of the repository. It has no artificial app-side task-attempt cap; model-provider quotas, rate limits, and billing still apply. The app requires the backend to be running at a network-reachable URL.
+
+
+## Server capacity and scaling (v4)
+
+The backend applies admission control: it reports active/queued/in-flight work and rejects new tasks with HTTP 429 when `MAX_INFLIGHT_TASKS` is reached. This protects a single process from unbounded task buildup; it does **not** mean the server can run that many tasks simultaneously. Actual concurrent model calls are limited by `MAX_CONCURRENCY` and the model provider's rate limits and account quota. The current SQLite + in-memory asyncio queue design is single-instance and is not horizontally scalable. Do not increase replica count or advertise high-volume capacity until the task queue and persistence layer are migrated to shared production services (for example, PostgreSQL plus Redis-backed workers), then load-tested behind HTTPS and a rate-limiting gateway. Running this backend on an iPhone is for local/testing use only; iOS may suspend it and it is not a reliable public always-on host.
