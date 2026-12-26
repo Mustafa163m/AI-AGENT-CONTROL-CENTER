@@ -17,7 +17,7 @@ from uuid import uuid4
 import httpx2 as httpx
 from fastapi import FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
-from workers import WorkerEntrypoint, WorkflowEntrypoint, asgi
+from workers import WorkerEntrypoint, WorkflowEntrypoint
 
 try:
     from js import Object as JSObject, TextEncoder, Uint8Array, crypto as webcrypto
@@ -207,6 +207,8 @@ async def login(body: LoginBody, request: Request):
     ip = request.headers.get("CF-Connecting-IP", "unknown")
     ip_hash = hashlib.sha256(ip.encode()).hexdigest()
     since = (datetime.now(timezone.utc) - timedelta(minutes=15)).isoformat()
+    await run(database, "DELETE FROM auth_attempts WHERE attempted_at<?",
+              (datetime.now(timezone.utc) - timedelta(days=1)).isoformat())
     attempts = await first(database,
         "SELECT COUNT(*) AS count FROM auth_attempts WHERE ip_hash=? AND attempted_at>=?",
         ip_hash, since)
@@ -292,7 +294,9 @@ async def chat(body: ChatBody, request: Request, x_agent_key: str | None = Heade
         parsed = json.loads(match.group(0)) if match else {}
     except Exception as exc:
         raise HTTPException(502, "AI provider request failed: " + str(exc)[:300])
-    reply = parsed.get("reply") if isinstance(parsed, dict) else None
+    if not isinstance(parsed, dict):
+        parsed = {}
+    reply = parsed.get("reply")
     if not isinstance(reply, str) or not reply.strip():
         reply = "وصلتني رسالتك."
     if parsed.get("intent") != "task":
@@ -366,13 +370,23 @@ async def cancel_task(task_id: str, request: Request,
                       x_agent_key: str | None = Header(default=None)):
     await require_actor(request, x_agent_key)
     database = db(request)
-    task = await first(database, "SELECT id FROM tasks WHERE id=?", task_id)
+    task = await first(database, "SELECT id,workflow_instance_id FROM tasks WHERE id=?", task_id)
     if not task:
         raise HTTPException(404, "Task not found")
     await run(database, "UPDATE tasks SET status='cancelled',updated_at=? WHERE id=?", now(), task_id)
     await run(database, "INSERT INTO events(task_id,at,kind,detail) VALUES(?,?,?,?)",
               task_id, now(), "cancelled", "Cancellation requested.")
-    return {"cancelled": True}
+    terminated = False
+    workflow = getattr(env(request), "AGENT_TASK_WORKFLOW", None)
+    if workflow is not None and task.get("workflow_instance_id"):
+        try:
+            instance = await workflow.get(task["workflow_instance_id"])
+            await instance.terminate()
+            terminated = True
+        except Exception:
+            # D1 cancellation is authoritative; every workflow step rechecks it.
+            terminated = False
+    return {"cancelled": True, "workflow_terminated": terminated}
 
 
 @app.get("/api/agents")
@@ -681,5 +695,8 @@ class AgentTaskWorkflow(WorkflowEntrypoint):
 
 class Default(WorkerEntrypoint):
     async def fetch(self, request):
-        return await asgi.fetch(app, request, self.env)
+        # Cloudflare's ASGI adapter expects the underlying JavaScript Request.
+        # Import inside the handler because the adapter is runtime-provided.
+        import asgi
+        return await asgi.fetch(app, request.js_object, self.env)
 
