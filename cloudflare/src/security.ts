@@ -48,14 +48,17 @@ export async function readBody<T>(request: Request): Promise<T> {
   catch { fail(400, "Request body must be valid JSON."); }
 }
 export async function dbRun(db: D1Database, sql: string, ...values: unknown[]): Promise<number> {
-  const result = await db.prepare(sql).bind(...values).run();
+  const statement = db.prepare(sql);
+  const result = await (values.length ? statement.bind(...values) : statement).run();
   return Number(result.meta?.changes ?? 0);
 }
 export async function dbFirst<T>(db: D1Database, sql: string, ...values: unknown[]): Promise<T | null> {
-  return db.prepare(sql).bind(...values).first<T>();
+  const statement = db.prepare(sql);
+  return (values.length ? statement.bind(...values) : statement).first<T>();
 }
 export async function dbAll<T>(db: D1Database, sql: string, ...values: unknown[]): Promise<T[]> {
-  const result = await db.prepare(sql).bind(...values).all<T>();
+  const statement = db.prepare(sql);
+  const result = await (values.length ? statement.bind(...values) : statement).all<T>();
   return result.results ?? [];
 }
 export interface Actor { kind: "admin" | "user"; id: string; email?: string }
@@ -106,6 +109,7 @@ export async function loginAccount(request: Request, env: Env): Promise<Response
   const ipHash = await sha256(request.headers.get("CF-Connecting-IP") ?? "unknown");
   const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   await dbRun(env.DB, "DELETE FROM auth_attempts WHERE attempted_at<?", cutoff);
+  await dbRun(env.DB, "DELETE FROM sessions WHERE expires_at<?", isoNow());
   const windowStart = new Date(Date.now() - 15 * 60 * 1000).toISOString();
   const attempts = await dbFirst<{ count: number }>(env.DB,
     "SELECT COUNT(*) AS count FROM auth_attempts WHERE ip_hash=? AND attempted_at>=?", ipHash, windowStart);
