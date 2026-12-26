@@ -80,6 +80,7 @@ struct RootView: View {
         .environment(\.layoutDirection, .rightToLeft)
         .preferredColorScheme(appearanceMode == "system" ? nil : (appearanceMode == "light" ? .light : .dark))
         .tint(CenterStyle.cyan)
+        .task { await api.restoreSession() }
     }
 }
 
