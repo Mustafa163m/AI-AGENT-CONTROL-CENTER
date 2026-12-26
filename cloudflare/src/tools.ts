@@ -22,11 +22,13 @@ export function safePublicUrl(value: unknown): string {
   if (url.username || url.password) throw new Error("URLs containing credentials are blocked.");
   return url.toString();
 }
-function repositoryName(env: Env, args: Record<string, unknown>): string {
+export function repositoryName(env: Env, args: Record<string, unknown>): string {
   const repository = String(args.repository ?? "").trim();
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) throw new Error("repository must use owner/name format.");
   const allowed = (env.GITHUB_ALLOWED_REPOSITORIES ?? "").split(",").map(item => item.trim().toLowerCase()).filter(Boolean);
-  if (allowed.length && !allowed.includes(repository.toLowerCase())) throw new Error("Repository is outside the configured GitHub allowlist.");
+  if (!allowed.length || !allowed.includes(repository.toLowerCase())) {
+    throw new Error("Repository is not in the configured GitHub allowlist.");
+  }
   if (!env.GITHUB_TOKEN) throw new Error("GitHub integration is not configured on this Worker.");
   return repository;
 }
