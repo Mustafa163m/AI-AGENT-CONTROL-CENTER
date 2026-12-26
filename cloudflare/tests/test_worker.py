@@ -2,8 +2,11 @@ import asyncio
 import json
 from pathlib import Path
 from types import SimpleNamespace
+import sys
 
 import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from worker import AgentTaskWorkflow, _github_repository, _public_http_url, _tool_args, app, password_hash
 from workers import WorkflowEntrypoint
