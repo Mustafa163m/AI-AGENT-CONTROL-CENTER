@@ -19,23 +19,43 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - uses: astral-sh/setup-uv@v6
-      - name: Install Cloudflare Python Worker dependencies
+      - name: Install JavaScript dependencies
         working-directory: cloudflare
-        run: uv sync --group dev
-      - name: Compile Worker source
+        run: npm install --no-audit --no-fund
+      - name: Type-check production Worker
         working-directory: cloudflare
-        run: uv run python -m compileall -q worker.py tests
-      - name: Run Cloudflare Worker unit and contract tests
+        run: npm run typecheck
+      - name: Run unit tests
         working-directory: cloudflare
-        run: uv run pytest -q
-      - name: Validate Wrangler JSON configuration
+        run: npm test
+      - name: Validate Wrangler configuration and deployment guard
         working-directory: cloudflare
-        run: python -c "import json; json.load(open('wrangler.jsonc', encoding='utf-8'))"
-      - name: Validate all D1 migrations and durable task history
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const config = JSON.parse(fs.readFileSync("wrangler.jsonc", "utf8"));
+          if (config.main !== "src/index.ts") throw new Error("Worker entrypoint must be the native TypeScript runtime.");
+          if (config.d1_databases?.[0]?.binding !== "DB") throw new Error("D1 binding DB is missing.");
+          if (!config.queues?.producers?.some(item => item.binding === "TASK_QUEUE")) throw new Error("Queue producer binding is missing.");
+          if (!config.queues?.consumers?.some(item => item.queue === "agent-control-center-v4-tasks")) throw new Error("Queue consumer is missing.");
+          if (!config.secrets?.required?.includes("AGENT_API_KEY") || !config.secrets?.required?.includes("OPENROUTER_API_KEY")) {
+            throw new Error("Required runtime secrets are not declared.");
+          }
+          const deploy = fs.readFileSync("scripts/deploy.sh", "utf8");
+          for (const required of ["wrangler d1 migrations apply", "wrangler secret bulk", "wrangler deploy", "REPLACE_WITH_D1_DATABASE_ID"]) {
+            if (!deploy.includes(required)) throw new Error("Deployment guard missing: " + required);
+          }
+          if (fs.existsSync("worker.py") || fs.existsSync("pyproject.toml")) {
+            throw new Error("Obsolete Python beta runtime must not remain in the production Cloudflare directory.");
+          }
+          NODE
+      - name: Validate all D1 migrations and queue state
         working-directory: cloudflare
         run: |
           python - <<'PY'
@@ -43,57 +63,30 @@ jobs:
           from pathlib import Path
           db = sqlite3.connect(":memory:")
           migrations = sorted(Path("migrations").glob("*.sql"))
-          if not migrations:
-              raise SystemExit("No D1 migrations found.")
+          if len(migrations) < 3:
+              raise SystemExit("Expected the complete versioned D1 migration chain.")
           for migration in migrations:
               db.executescript(migration.read_text(encoding="utf-8"))
           expected = {"users", "sessions", "auth_attempts", "tasks", "events", "task_steps"}
           actual = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-          missing = expected - actual
-          if missing:
-              raise SystemExit(f"Missing D1 tables: {sorted(missing)}")
+          if expected - actual:
+              raise SystemExit(f"Missing D1 tables: {sorted(expected - actual)}")
           task_columns = {row[1] for row in db.execute("PRAGMA table_info(tasks)")}
           step_columns = {row[1] for row in db.execute("PRAGMA table_info(task_steps)")}
-          if not {"attempts", "workflow_instance_id"}.issubset(task_columns):
-              raise SystemExit("Task retry metadata is missing.")
-          if "attempt" not in step_columns:
-              raise SystemExit("Task-step attempt history migration is missing.")
+          if not {"attempts", "stage", "progress_index", "plan_json", "lease_token", "lease_expires_at"}.issubset(task_columns):
+              raise SystemExit("Queue execution state columns are incomplete.")
+          if not {"attempt", "tool_result"}.issubset(step_columns):
+              raise SystemExit("Task step retry/tool history columns are incomplete.")
           db.execute("INSERT INTO tasks(id,title,prompt,status,created_at,updated_at) VALUES('t','t','p','queued','now','now')")
           db.execute("INSERT INTO task_steps(id,task_id,attempt,ordinal,agent_id,role,instruction,status) VALUES('s0','t',0,1,'a','writer','first','completed')")
           db.execute("INSERT INTO task_steps(id,task_id,attempt,ordinal,agent_id,role,instruction,status) VALUES('s1','t',1,1,'a','writer','retry','completed')")
           if db.execute("SELECT COUNT(*) FROM task_steps WHERE task_id='t'").fetchone()[0] != 2:
-              raise SystemExit("Task retries did not preserve separate step history.")
-          print(f"Validated {len(migrations)} D1 migrations and retry history.")
+              raise SystemExit("Task retry history is not preserved.")
+          print(f"Validated {len(migrations)} D1 migrations and durable queue schema.")
           PY
-      - name: Validate Worker bindings and runtime contract
-        working-directory: cloudflare
-        run: |
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          config = json.loads(Path("wrangler.jsonc").read_text(encoding="utf-8"))
-          source = Path("worker.py").read_text(encoding="utf-8")
-          flags = set(config.get("compatibility_flags", []))
-          if not {"python_workers", "python_workflows"}.issubset(flags):
-              raise SystemExit("Python Workers/Workflows compatibility flags are required.")
-          workflows = config.get("workflows", [])
-          if not any(x.get("binding") == "AGENT_TASK_WORKFLOW" and x.get("class_name") == "AgentTaskWorkflow" for x in workflows):
-              raise SystemExit("The task Workflow binding does not match the exported class.")
-          if "class AgentTaskWorkflow(WorkflowEntrypoint)" not in source:
-              raise SystemExit("AgentTaskWorkflow class is missing.")
-          if "httpx2" not in source or "request.js_object" not in source:
-              raise SystemExit("Cloudflare-compatible HTTP/ASGI adapters are missing.")
-          database_id = config["d1_databases"][0]["database_id"]
-          if database_id != "REPLACE_WITH_D1_DATABASE_ID" and not __import__("re").fullmatch(r"[0-9a-fA-F-]{36}", database_id):
-              raise SystemExit("Configured D1 database ID must be a UUID.")
-          deploy_script = Path("scripts/deploy.sh").read_text(encoding="utf-8")
-          if "REPLACE_WITH_D1_DATABASE_ID" not in deploy_script or "pywrangler d1 migrations apply" not in deploy_script:
-              raise SystemExit("Guarded production deployment script is incomplete.")
-          print("Worker configuration and runtime contract validated.")
-          PY
-      - name: Validate production deployment script
+      - name: Validate deployment shell
         working-directory: cloudflare
         run: bash -n scripts/deploy.sh
-      - name: Validate PyWrangler CLI
+      - name: Validate Wrangler CLI
         working-directory: cloudflare
-        run: uv run pywrangler --version
+        run: npx wrangler --version
