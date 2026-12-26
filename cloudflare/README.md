@@ -1,17 +1,13 @@
 # Cloudflare Workers deployment (v4)
 
-This is a separate Cloudflare-native runtime. It does not replace or break the Docker backend.
-It uses Python Workers + FastAPI, D1 for persistent relational data, and Cloudflare Queues for durable task delivery.
+This is the production Cloudflare runtime for v4. It does not replace or break the Docker backend.
+It uses Python Workers + FastAPI, D1 for persistent relational data, and Cloudflare Workflows for durable multi-step agent execution. Workflows persist each step, support step-level retries, and can continue across long waits without holding a single queue invocation open.
 
 ## Required Cloudflare resources
 
-Create these resources in the same Cloudflare account before deploying:
+Create the D1 database named `agent-control-center-v4` in the same Cloudflare account before deploying. The Workflow is provisioned by the Wrangler configuration; no manually created Queue or dead-letter queue is required.
 
-1. D1 database named `agent-control-center-v4`.
-2. Queue named `agent-control-center-v4-tasks`.
-3. Dead-letter queue named `agent-control-center-v4-dead-letter`.
-
-The queue consumer is configured for one message per batch, five retries, and a dead-letter queue. Queue delivery is at-least-once; task processing checks persisted task state and stores progress in D1.
+The Workflow definition is configured with an eight-instance concurrency limit. Each planning, tool, specialist, and final-synthesis stage is a durable Workflow step. The D1 task row stores the current Workflow instance ID so stale executions cannot overwrite a later retry.
 
 ## Bind the D1 database
 
@@ -53,6 +49,6 @@ A Cloudflare deployment is not complete until the D1 ID is configured, migration
 
 ## Current feature boundary
 
-The Cloudflare runtime provides account auth, durable task records, queue-backed specialist execution, persisted step/event history, task retry/cancel, the iOS runtime contract, Tavily web search, public-page retrieval, and GitHub repository/issue/branch/file/pull-request/release/Actions operations. GitHub and web-search tools remain disabled until their corresponding Worker secrets are configured. Task leases are renewed during execution, and a one-minute scheduled trigger re-queues work abandoned by an interrupted Worker invocation.
+The Cloudflare runtime provides account auth, durable task records, Workflow-backed specialist execution, persisted step/event history, task retry/cancel, the iOS runtime contract, Tavily web search, public-page retrieval, and GitHub repository/issue/branch/file/pull-request/release/Actions operations. GitHub and web-search tools remain disabled until their corresponding Worker secrets are configured. Workflow step state is persisted by Cloudflare and the application result/event history is persisted in D1.
 
 Cloudflare Workers Free has finite daily request and per-invocation CPU limits. Network wait time does not count as CPU, but Python processing does. Free limits are not an unlimited compute server; monitor usage and provider quotas.
