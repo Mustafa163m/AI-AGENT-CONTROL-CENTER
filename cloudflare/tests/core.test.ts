@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { constantTimeEqual, normalizedEmail, passwordHash } from "../src/security";
 import { normalizePlan, safePublicUrl } from "../src/tools";
+import { createTask, maxInflightTasks } from "../src/tasks";
 
 describe("authentication primitives", () => {
   it("normalizes email addresses", () => {
@@ -55,5 +56,54 @@ describe("public URL safety", () => {
     "http://service.internal/", "http://user:pass@example.com/"
   ])("blocks unsafe URL %s", value => {
     expect(() => safePublicUrl(value)).toThrow();
+  });
+});
+describe("durable task admission", () => {
+  it("normalizes capacity limits and atomically rejects overflow", async () => {
+    expect(maxInflightTasks({ MAX_INFLIGHT_TASKS: "1" } as never)).toBe(1);
+    expect(maxInflightTasks({ MAX_INFLIGHT_TASKS: "999999" } as never)).toBe(10000);
+    expect(maxInflightTasks({ MAX_INFLIGHT_TASKS: "invalid" } as never)).toBe(256);
+
+    class MemoryDatabase {
+      tasks = new Map<string, Record<string, unknown>>();
+      inflight = 0;
+      prepare(sql: string) {
+        const db = this;
+        let values: unknown[] = [];
+        return {
+          bind(...args: unknown[]) { values = args; return this; },
+          async run() {
+            if (sql.includes("INSERT INTO tasks")) {
+              const limit = Number(values[6]);
+              if (db.inflight >= limit) return { meta: { changes: 0 }, results: [], success: true };
+              const [id, title, prompt, , created, updated, maxSteps] = values;
+              db.tasks.set(String(id), {
+                id, title, prompt, status: "queued", created_at: created, updated_at: updated,
+                max_steps: maxSteps, attempts: 0, stage: "plan", progress_index: 0,
+                result: null, error: null, plan_json: null, lease_token: null, lease_expires_at: null
+              });
+              db.inflight++;
+              return { meta: { changes: 1 }, results: [], success: true };
+            }
+            return { meta: { changes: 1 }, results: [], success: true };
+          },
+          async first() {
+            if (sql.includes("SELECT * FROM tasks WHERE id=?")) return db.tasks.get(String(values[0])) ?? null;
+            return null;
+          },
+          async all() { return { results: [], success: true, meta: { changes: 0 } }; }
+        };
+      }
+    }
+    const database = new MemoryDatabase();
+    const env = {
+      DB: database,
+      TASK_QUEUE: { send: async () => undefined },
+      OPENROUTER_API_KEY: "test-key",
+      MAX_INFLIGHT_TASKS: "1"
+    } as never;
+    await createTask(env, "first task", "First", 2);
+    await expect(createTask(env, "second task", "Second", 2)).rejects.toMatchObject({ status: 429 });
+    expect(database.tasks.size).toBe(1);
   });
 });
