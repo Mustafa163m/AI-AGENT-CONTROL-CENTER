@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { constantTimeEqual, normalizedEmail, passwordHash } from "../src/security";
-import { normalizePlan, safePublicUrl } from "../src/tools";
+import { normalizePlan, safePublicUrl, repositoryName } from "../src/tools";
 import { createTask, maxInflightTasks } from "../src/tasks";
 
 describe("authentication primitives", () => {
@@ -44,6 +44,27 @@ describe("task planning", () => {
       role: "writer", instruction: "Do a step", tool: "none"
     })) }), 3);
     expect(plan).toHaveLength(3);
+  });
+});
+describe("GitHub repository boundary", () => {
+  const token = "test-token";
+  it("allows only an explicitly configured repository", () => {
+    expect(repositoryName({
+      GITHUB_TOKEN: token,
+      GITHUB_ALLOWED_REPOSITORIES: "Mustafa163m/AI-AGENT-CONTROL-CENTER"
+    } as never, { repository: "mustafa163m/ai-agent-control-center" })).toBe("mustafa163m/ai-agent-control-center");
+  });
+  it("fails closed when the allowlist is missing or empty", () => {
+    expect(() => repositoryName({ GITHUB_TOKEN: token } as never,
+      { repository: "owner/repo" })).toThrow(/allowlist/i);
+    expect(() => repositoryName({
+      GITHUB_TOKEN: token, GITHUB_ALLOWED_REPOSITORIES: " , "
+    } as never, { repository: "owner/repo" })).toThrow(/allowlist/i);
+  });
+  it("rejects repositories outside the configured allowlist", () => {
+    expect(() => repositoryName({
+      GITHUB_TOKEN: token, GITHUB_ALLOWED_REPOSITORIES: "owner/allowed"
+    } as never, { repository: "owner/other" })).toThrow(/allowlist/i);
   });
 });
 describe("public URL safety", () => {
