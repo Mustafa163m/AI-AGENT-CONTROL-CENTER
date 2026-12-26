@@ -118,26 +118,53 @@ export async function processTaskMessage(message: TaskMessage, env: Env): Promis
         taskId, message.attempt, ordinal);
       const toolAlreadyRecorded = !!toolStep &&
         ["tool_completed", "tool_failed", "completed", "completed_with_warning"].includes(toolStep.status);
+      const mutationTools = new Set(["github_create_issue", "github_create_branch", "github_write_file", "github_open_pull_request", "github_dispatch_workflow"]);
+      const needsPreflight = spec.tool !== "none" && mutationTools.has(spec.tool);
       let toolWasExecuted = false;
       if (!toolAlreadyRecorded) {
         let toolResult = "";
         let toolStatus = "tool_completed";
         if (spec.tool !== "none") {
-          try {
-            toolResult = await runTool(env, spec.tool, spec.tool_input, taskId + ":" + message.attempt + ":" + ordinal);
-            toolWasExecuted = true;
-          } catch (error) {
-            toolResult = "Tool error: " + errorText(error).slice(0, 1000);
+          if (needsPreflight && toolStep?.status === "tool_started") {
+            toolResult = "The previous attempt may have completed this external action, but its result was not durably recorded. It was not repeated to prevent duplicate side effects. Verify the provider state before manually retrying this action.";
             toolStatus = "tool_failed";
-            toolWasExecuted = true;
+          } else {
+            if (needsPreflight) {
+              await dbRun(env.DB,
+                "INSERT INTO task_steps(id,task_id,attempt,ordinal,agent_id,role,instruction,tool,tool_result,status,started_at) " +
+                "VALUES(?,?,?,?,?,?,?,?,NULL,?,?) " +
+                "ON CONFLICT(task_id,attempt,ordinal) DO UPDATE SET status=excluded.status,started_at=excluded.started_at",
+                stepId, taskId, message.attempt, ordinal, spec.role + "-" + String(ordinal).padStart(2, "0"),
+                spec.role, spec.instruction, spec.tool, "tool_started", isoNow());
+              toolStep = await dbFirst<StepRow>(env.DB,
+                "SELECT * FROM task_steps WHERE task_id=? AND attempt=? AND ordinal=?",
+                taskId, message.attempt, ordinal);
+            }
+            try {
+              toolResult = await runTool(env, spec.tool, spec.tool_input, taskId + ":" + message.attempt + ":" + ordinal);
+              toolWasExecuted = true;
+            } catch (error) {
+              toolResult = "Tool error: " + errorText(error).slice(0, 1000);
+              toolStatus = "tool_failed";
+              toolWasExecuted = true;
+            }
           }
         }
-        await dbRun(env.DB,
-          "INSERT INTO task_steps(id,task_id,attempt,ordinal,agent_id,role,instruction,tool,tool_result,status,started_at,completed_at) " +
-          "VALUES(?,?,?,?,?,?,?,?,?,?,?,?) " +
-          "ON CONFLICT(task_id,attempt,ordinal) DO UPDATE SET tool_result=excluded.tool_result,status=excluded.status,completed_at=excluded.completed_at",
-          stepId, taskId, message.attempt, ordinal, spec.role + "-" + String(ordinal).padStart(2, "0"),
-          spec.role, spec.instruction, spec.tool, toolResult.slice(0, 12000), toolStatus, isoNow(), isoNow());
+        if (needsPreflight || spec.tool === "none" || toolStatus === "tool_failed") {
+          await dbRun(env.DB,
+            "INSERT INTO task_steps(id,task_id,attempt,ordinal,agent_id,role,instruction,tool,tool_result,status,started_at,completed_at) " +
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?) " +
+            "ON CONFLICT(task_id,attempt,ordinal) DO UPDATE SET tool_result=excluded.tool_result,status=excluded.status,completed_at=excluded.completed_at",
+            stepId, taskId, message.attempt, ordinal, spec.role + "-" + String(ordinal).padStart(2, "0"),
+            spec.role, spec.instruction, spec.tool, toolResult.slice(0, 12000), toolStatus, isoNow(), isoNow());
+        } else {
+          await dbRun(env.DB,
+            "INSERT INTO task_steps(id,task_id,attempt,ordinal,agent_id,role,instruction,tool,tool_result,status,started_at,completed_at) " +
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?) " +
+            "ON CONFLICT(task_id,attempt,ordinal) DO UPDATE SET tool_result=excluded.tool_result,status=excluded.status,completed_at=excluded.completed_at",
+            stepId, taskId, message.attempt, ordinal, spec.role + "-" + String(ordinal).padStart(2, "0"),
+            spec.role, spec.instruction, spec.tool, toolResult.slice(0, 12000), toolStatus, isoNow(), isoNow());
+        }
         toolStep = await dbFirst<StepRow>(env.DB,
           "SELECT * FROM task_steps WHERE task_id=? AND attempt=? AND ordinal=?",
           taskId, message.attempt, ordinal);
