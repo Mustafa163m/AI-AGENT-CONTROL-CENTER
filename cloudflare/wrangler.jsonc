@@ -1,0 +1,30 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "agent-control-center-v4",
+  "main": "worker.py",
+  "compatibility_date": "2026-12-26",
+  "compatibility_flags": ["python_workers"],
+  "workers_dev": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "agent-control-center-v4",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "queues": {
+    "producers": [
+      { "binding": "TASK_QUEUE", "queue": "agent-control-center-v4-tasks" }
+    ],
+    "consumers": [
+      {
+        "queue": "agent-control-center-v4-tasks",
+        "max_batch_size": 1,
+        "max_retries": 5,
+        "dead_letter_queue": "agent-control-center-v4-dead-letter"
+      }
+    ]
+  },
+  "observability": { "enabled": true }
+}
