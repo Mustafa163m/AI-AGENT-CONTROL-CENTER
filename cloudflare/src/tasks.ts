@@ -43,7 +43,7 @@ export function publicTask(task: TaskRow): Record<string, unknown> {
     updated_at: task.updated_at, max_steps: task.max_steps, attempts: task.attempts
   };
 }
-export async function processTaskMessage(message: TaskMessage, env: Env): Promise<void> {
+export async function processTaskMessage(message: TaskMessage, env: Env): Promise<number | null> {
   if (!message || typeof message.task_id !== "string" || !Number.isInteger(message.attempt)) return;
   const taskId = message.task_id;
   const leaseToken = crypto.randomUUID();
@@ -53,7 +53,17 @@ export async function processTaskMessage(message: TaskMessage, env: Env): Promis
     "UPDATE tasks SET status='running',lease_token=?,lease_expires_at=?,updated_at=? " +
     "WHERE id=? AND attempts=? AND status IN ('queued','running') AND (lease_token IS NULL OR lease_expires_at<?)",
     leaseToken, leaseExpiry, stamp, taskId, message.attempt, stamp);
-  if (claimed !== 1) return;
+  if (claimed !== 1) {
+    const current = await dbFirst<{ status: string; attempts: number; lease_expires_at: string | null }>(
+      env.DB, "SELECT status,attempts,lease_expires_at FROM tasks WHERE id=?", taskId);
+    if (!current || current.attempts !== message.attempt ||
+        !["queued", "running"].includes(current.status)) return null;
+    const expiry = current.lease_expires_at ? Date.parse(current.lease_expires_at) : NaN;
+    if (Number.isFinite(expiry) && expiry > Date.now()) {
+      return Math.max(5, Math.ceil((expiry - Date.now()) / 1000) + 2);
+    }
+    return 5;
+  }
   try {
     const task = await dbFirst<TaskRow>(env.DB, "SELECT * FROM tasks WHERE id=?", taskId);
     if (!task || task.attempts !== message.attempt || task.status === "cancelled") return;
