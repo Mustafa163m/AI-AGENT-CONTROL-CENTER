@@ -229,3 +229,21 @@ def test_runtime_endpoint_reports_real_worker_and_queue_metrics():
         assert runtime["logical_agent_identities"] == settings.pool_size
         assert isinstance(runtime["active_tasks"], int)
         assert isinstance(runtime["queued_tasks"], int)
+
+
+def test_task_steps_are_persisted_in_order(tmp_path):
+    from agent.store import Store
+
+    store = Store(str(tmp_path / "steps.db"))
+    task = store.create("Build a feature", "Feature", ["lead-orchestrator"], 3)
+    first = store.create_step(task["id"], 1, "coder-01", "coder", "Implement the feature", "none")
+    second = store.create_step(task["id"], 2, "reviewer-02", "reviewer", "Review the change", "none")
+    store.update_step(first, status="completed", result="Implementation finished", started_at="2026-12-26T10:00:00+00:00", completed_at="2026-12-26T10:01:00+00:00")
+    store.update_step(second, status="running", started_at="2026-12-26T10:02:00+00:00")
+
+    steps = store.steps(task["id"])
+    assert [step["ordinal"] for step in steps] == [1, 2]
+    assert steps[0]["status"] == "completed"
+    assert steps[0]["result"] == "Implementation finished"
+    assert steps[1]["status"] == "running"
+    assert steps[1]["agent_id"] == "reviewer-02"
