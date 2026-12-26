@@ -132,6 +132,10 @@ struct RuntimeMetrics: Codable {
     let queued_tasks: Int
     let logical_agent_identities: Int
     let worker_kind: String
+    let inflight_tasks: Int?
+    let max_inflight_tasks: Int?
+    let available_task_slots: Int?
+    let saturated: Bool?
 }
 
 struct RuntimeResponse: Codable {
