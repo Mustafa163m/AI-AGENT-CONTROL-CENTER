@@ -276,7 +276,8 @@ private func statusColor(_ status: String?) -> Color {
     switch (status ?? "").lowercased() {
     case "completed": return CenterStyle.green
     case "running": return CenterStyle.cyan
-    case "queued": return CenterStyle.orange
+    case "queued", "planned": return CenterStyle.orange
+    case "completed_with_warning": return CenterStyle.orange
     case "failed", "cancelled": return Color(hex: 0xFF788A)
     default: return CenterStyle.muted
     }
@@ -286,7 +287,8 @@ private func statusLabel(_ status: String?) -> String {
     switch (status ?? "").lowercased() {
     case "completed": return "مكتملة"
     case "running": return "قيد التنفيذ"
-    case "queued": return "بالانتظار"
+    case "queued", "planned": return "بالانتظار"
+    case "completed_with_warning": return "مكتملة بتحذير"
     case "failed": return "فشلت"
     case "cancelled": return "ملغاة"
     default: return "غير معروفة"
@@ -784,6 +786,41 @@ private struct TaskDetailSheet: View {
                                     .fixedSize(horizontal: false, vertical: true)
                                 if let error = item.error, !error.isEmpty {
                                     Text(error).font(.system(size: 11)).foregroundStyle(Color(hex: 0xFF8795))
+                                }
+                            }
+                        }
+
+                        if let steps = item.steps, !steps.isEmpty {
+                            Panel {
+                                VStack(alignment: .leading, spacing: 12) {
+                                    SectionHeading(title: "خطوات التنفيذ", detail: "\(steps.count) خطوة محفوظة")
+                                    ForEach(steps) { step in
+                                        VStack(alignment: .leading, spacing: 7) {
+                                            HStack {
+                                                Text("#\(step.ordinal) · \(step.agent_id)")
+                                                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                                                    .foregroundStyle(CenterStyle.cyan)
+                                                Spacer()
+                                                StatusPill(text: statusLabel(step.status), color: statusColor(step.status))
+                                            }
+                                            Text(step.instruction)
+                                                .font(.system(size: 11, weight: .medium))
+                                                .foregroundStyle(.white)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                            if let result = step.result, !result.isEmpty {
+                                                Text(result)
+                                                    .font(.system(size: 10))
+                                                    .foregroundStyle(Color.white.opacity(0.72))
+                                                    .textSelection(.enabled)
+                                                    .fixedSize(horizontal: false, vertical: true)
+                                            }
+                                            if let error = step.error, !error.isEmpty {
+                                                Text(error).font(.system(size: 10)).foregroundStyle(Color(hex: 0xFF8795))
+                                            }
+                                        }
+                                        .padding(11)
+                                        .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 13))
+                                    }
                                 }
                             }
                         }
