@@ -35,6 +35,26 @@ jobs:
           xcodebuild -version
           xcodebuild -list -project ios/AgentControlCenter.xcodeproj
 
+      - name: Normalize app icon for the iOS asset catalog
+        run: |
+          set -euo pipefail
+          ICON="ios/AgentControlCenter/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+          test -s "$ICON"
+          sips -z 1024 1024 "$ICON" --out "$RUNNER_TEMP/AppIcon-1024.png"
+          cp "$RUNNER_TEMP/AppIcon-1024.png" "$ICON"
+          python3 - "$ICON" <<'PY'
+          import struct
+          import sys
+          with open(sys.argv[1], "rb") as image:
+              header = image.read(24)
+          if header[:8] != b"\\x89PNG\\r\\n\\x1a\\n":
+              raise SystemExit("App icon is not a valid PNG.")
+          width, height = struct.unpack(">II", header[16:24])
+          if (width, height) != (1024, 1024):
+              raise SystemExit(f"Expected 1024x1024 app icon, got {width}x{height}.")
+          print(f"Verified normalized app icon: {width}x{height}")
+          PY
+
       - name: Build iPhone Simulator target
         run: |
           set -euo pipefail
