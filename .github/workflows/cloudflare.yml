@@ -48,7 +48,15 @@ jobs:
             throw new Error("Required runtime secrets are not declared.");
           }
           const deploy = fs.readFileSync("scripts/deploy.sh", "utf8");
-          for (const required of ["wrangler d1 list", "wrangler d1 create", "wrangler queues create", "wrangler d1 migrations apply", "wrangler secret bulk", "wrangler deploy"]) {
+          const deploymentCommands = [
+            '["wrangler", "d1", "list"',
+            '["wrangler", "d1", "create"',
+            "npx wrangler queues create",
+            "npx wrangler d1 migrations apply",
+            "npx wrangler secret bulk",
+            "npx wrangler deploy"
+          ];
+          for (const required of deploymentCommands) {
             if (!deploy.includes(required)) throw new Error("Deployment bootstrap missing: " + required);
           }
           if (fs.existsSync("worker.py") || fs.existsSync("pyproject.toml")) {
