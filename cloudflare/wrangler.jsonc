@@ -3,7 +3,9 @@
   "name": "agent-control-center-v4",
   "main": "worker.py",
   "compatibility_date": "2026-12-26",
-  "compatibility_flags": ["python_workers"],
+  "compatibility_flags": [
+    "python_workers"
+  ],
   "workers_dev": true,
   "d1_databases": [
     {
@@ -15,7 +17,10 @@
   ],
   "queues": {
     "producers": [
-      { "binding": "TASK_QUEUE", "queue": "agent-control-center-v4-tasks" }
+      {
+        "binding": "TASK_QUEUE",
+        "queue": "agent-control-center-v4-tasks"
+      }
     ],
     "consumers": [
       {
@@ -26,5 +31,19 @@
       }
     ]
   },
-  "observability": { "enabled": true }
+  "observability": {
+    "enabled": true
+  },
+  "vars": {
+    "OPENROUTER_BASE_URL": "https://openrouter.ai/api/v1",
+    "AGENT_MODEL": "openrouter/auto",
+    "GITHUB_API_URL": "https://api.github.com",
+    "GITHUB_ALLOWED_REPOSITORIES": "Mustafa163m/AI-AGENT-CONTROL-CENTER",
+    "MAX_CONCURRENCY": "8"
+  },
+  "triggers": {
+    "crons": [
+      "*/1 * * * *"
+    ]
+  }
 }
