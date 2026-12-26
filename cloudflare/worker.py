@@ -614,7 +614,8 @@ class AgentTaskWorkflow(WorkflowEntrypoint):
                 tool = str(spec.get("tool", "none"))
                 tool_input = spec.get("tool_input", {})
                 agent_id = f"{role}-{ordinal:02d}"
-                step_id = f"{task_id}:{ordinal}"
+                attempt = int(task.get("attempts", 0))
+                step_id = f"{task_id}:{attempt}:{ordinal}"
 
                 tool_data = ""
                 if tool != "none":
@@ -651,9 +652,9 @@ class AgentTaskWorkflow(WorkflowEntrypoint):
                         return {"cancelled": True}
                     warning = str(tool_data).startswith("Tool error:")
                     await run(database, """INSERT OR REPLACE INTO task_steps
-                        (id,task_id,ordinal,agent_id,role,instruction,tool,status,result,error,started_at,completed_at)
-                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
-                        step_id, task_id, ordinal, agent_id, role, instruction, tool,
+                        (id,task_id,attempt,ordinal,agent_id,role,instruction,tool,status,result,error,started_at,completed_at)
+                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        step_id, task_id, attempt, ordinal, agent_id, role, instruction, tool,
                         "completed_with_warning" if warning else "completed",
                         answer[:12000], str(tool_data)[:2000] if warning else None, now(), now())
                     await run(database, "INSERT INTO events(task_id,at,kind,detail) VALUES(?,?,?,?)",
