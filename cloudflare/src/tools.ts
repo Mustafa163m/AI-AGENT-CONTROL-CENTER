@@ -129,7 +129,7 @@ export async function runTool(env: Env, tool: string, args: Record<string, unkno
   if (tool === "github_create_issue") {
     const title = String(args.title ?? "").trim(), body = String(args.body ?? "").trim();
     if (!title || !body) throw new Error("GitHub issue requires title and body.");
-    const marker = "<!-- agent-center-operation:" + idempotencyKey + " -->";
+    const marker = "Agent Control Center Operation ID: " + idempotencyKey;
     const existing = await githubRequest(env, "GET", "/search/issues", undefined, {
       q: "repo:" + repository + " is:issue \"" + marker + "\"", per_page: "5"
     });
