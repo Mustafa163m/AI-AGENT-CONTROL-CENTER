@@ -44,9 +44,12 @@ jobs:
           if (config.d1_databases?.[0]?.binding !== "DB") throw new Error("D1 binding DB is missing.");
           if (!config.queues?.producers?.some(item => item.binding === "TASK_QUEUE")) throw new Error("Queue producer binding is missing.");
           if (!config.queues?.consumers?.some(item => item.queue === "agent-control-center-v4-tasks")) throw new Error("Queue consumer is missing.");
+          if (!config.triggers?.crons?.includes("* * * * *")) throw new Error("Scheduled task recovery cron is missing.");
           if (!config.secrets?.required?.includes("AGENT_API_KEY") || !config.secrets?.required?.includes("OPENROUTER_API_KEY")) {
             throw new Error("Required runtime secrets are not declared.");
           }
+          const worker = fs.readFileSync("src/index.ts", "utf8");
+          if (!worker.includes("recoverStalledTasks") || !worker.includes("async scheduled(")) throw new Error("Scheduled task recovery handler is missing.");
           const deploy = fs.readFileSync("scripts/deploy.sh", "utf8");
           const deploymentCommands = [
             '["wrangler", "d1", "list"',
