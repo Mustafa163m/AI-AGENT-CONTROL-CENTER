@@ -150,21 +150,12 @@ export async function processTaskMessage(message: TaskMessage, env: Env): Promis
             }
           }
         }
-        if (needsPreflight || spec.tool === "none" || toolStatus === "tool_failed") {
-          await dbRun(env.DB,
-            "INSERT INTO task_steps(id,task_id,attempt,ordinal,agent_id,role,instruction,tool,tool_result,status,started_at,completed_at) " +
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?) " +
-            "ON CONFLICT(task_id,attempt,ordinal) DO UPDATE SET tool_result=excluded.tool_result,status=excluded.status,completed_at=excluded.completed_at",
-            stepId, taskId, message.attempt, ordinal, spec.role + "-" + String(ordinal).padStart(2, "0"),
-            spec.role, spec.instruction, spec.tool, toolResult.slice(0, 12000), toolStatus, isoNow(), isoNow());
-        } else {
-          await dbRun(env.DB,
-            "INSERT INTO task_steps(id,task_id,attempt,ordinal,agent_id,role,instruction,tool,tool_result,status,started_at,completed_at) " +
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?) " +
-            "ON CONFLICT(task_id,attempt,ordinal) DO UPDATE SET tool_result=excluded.tool_result,status=excluded.status,completed_at=excluded.completed_at",
-            stepId, taskId, message.attempt, ordinal, spec.role + "-" + String(ordinal).padStart(2, "0"),
-            spec.role, spec.instruction, spec.tool, toolResult.slice(0, 12000), toolStatus, isoNow(), isoNow());
-        }
+        await dbRun(env.DB,
+          "INSERT INTO task_steps(id,task_id,attempt,ordinal,agent_id,role,instruction,tool,tool_result,status,started_at,completed_at) " +
+          "VALUES(?,?,?,?,?,?,?,?,?,?,?,?) " +
+          "ON CONFLICT(task_id,attempt,ordinal) DO UPDATE SET tool_result=excluded.tool_result,status=excluded.status,completed_at=excluded.completed_at",
+          stepId, taskId, message.attempt, ordinal, spec.role + "-" + String(ordinal).padStart(2, "0"),
+          spec.role, spec.instruction, spec.tool, toolResult.slice(0, 12000), toolStatus, isoNow(), isoNow());
         toolStep = await dbFirst<StepRow>(env.DB,
           "SELECT * FROM task_steps WHERE task_id=? AND attempt=? AND ordinal=?",
           taskId, message.attempt, ordinal);
