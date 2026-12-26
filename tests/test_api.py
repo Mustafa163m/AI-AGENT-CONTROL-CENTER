@@ -288,3 +288,24 @@ def test_failed_task_retry_endpoint(monkeypatch, tmp_path):
     assert response.status_code == 200
     assert response.json()["status"] == "queued"
     assert response.json()["error"] is None
+
+
+def test_orchestrator_rejects_work_when_capacity_is_full(monkeypatch):
+    import asyncio
+    import pytest
+    from agent import orchestrator as orchestrator_module
+
+    previous_limit = settings.max_inflight_tasks
+    previous_queue = engine.queue
+    previous_active = engine.active
+    object.__setattr__(settings, "max_inflight_tasks", 1)
+    engine.queue = asyncio.Queue()
+    engine.active = {}
+    engine.queue.put_nowait("already-queued")
+    try:
+        with pytest.raises(orchestrator_module.QueueSaturated):
+            asyncio.run(engine.submit("new-task"))
+    finally:
+        engine.queue = previous_queue
+        engine.active = previous_active
+        object.__setattr__(settings, "max_inflight_tasks", previous_limit)
