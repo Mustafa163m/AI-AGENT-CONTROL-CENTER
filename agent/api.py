@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from .config import settings
 from .models import TaskRequest
 from .store import Store
-from .orchestrator import Orchestrator
+from .orchestrator import Orchestrator, QueueSaturated
 
 store = Store(settings.database)
 engine = Orchestrator(store)
@@ -215,7 +215,11 @@ async def chat(body: ChatRequest, x_agent_key: str | None = Header(default=None)
         body.message, title[:160],
         ["lead-orchestrator", "specialist-pools"], body.max_steps
     )
-    await engine.submit(task["id"])
+    try:
+        await engine.submit(task["id"])
+    except QueueSaturated:
+        store.update(task["id"], status="rejected", error="Server capacity reached; retry when a worker becomes available.")
+        raise HTTPException(429, "الخادم مشغول حالياً ووصل إلى سعته المحددة. أعد المحاولة بعد قليل.", headers={"Retry-After": "10"})
     return {"kind": "task", "reply": reply[:4000], "task": task}
 
 
@@ -224,7 +228,11 @@ async def create(body: TaskRequest, x_agent_key: str | None = Header(default=Non
     auth(x_agent_key)
     task = store.create(body.prompt, body.title or body.prompt[:80],
                         ["lead-orchestrator", "specialist-pools"], body.max_steps)
-    await engine.submit(task["id"])
+    try:
+        await engine.submit(task["id"])
+    except QueueSaturated:
+        store.update(task["id"], status="rejected", error="Server capacity reached; retry when a worker becomes available.")
+        raise HTTPException(429, "الخادم مشغول حالياً ووصل إلى سعته المحددة. أعد المحاولة بعد قليل.", headers={"Retry-After": "10"})
     return task
 
 
@@ -238,7 +246,11 @@ async def retry_task(tid: str, x_agent_key: str | None = Header(default=None)):
         raise HTTPException(409, "Only failed or cancelled tasks can be retried.")
     store.update(tid, status="queued", result=None, error=None)
     store.event(tid, "retry_requested", "Task retry queued by the user.")
-    await engine.submit(tid)
+    try:
+        await engine.submit(tid)
+    except QueueSaturated:
+        store.update(tid, status=item["status"], error=item.get("error"))
+        raise HTTPException(429, "الخادم مشغول حالياً ووصل إلى سعته المحددة. أعد المحاولة بعد قليل.", headers={"Retry-After": "10"})
     return store.get(tid)
 
 
