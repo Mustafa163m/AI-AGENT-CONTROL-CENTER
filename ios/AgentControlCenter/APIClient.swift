@@ -299,6 +299,11 @@ final class APIClient: ObservableObject {
         return try await request("/api/tasks", method: "POST", body: data)
     }
 
+    func retry(_ id: String) async throws -> TaskItem {
+        let safeID = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        return try await request("/api/tasks/\(safeID)/retry", method: "POST")
+    }
+
     func cancel(_ id: String) async throws {
         let safeID = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
         let _: CancelResponse = try await request("/api/tasks/\(safeID)/cancel", method: "POST")
