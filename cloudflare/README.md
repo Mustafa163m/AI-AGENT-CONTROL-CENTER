@@ -28,11 +28,14 @@ Set these in Worker Settings → Variables and Secrets (as secrets, not plaintex
 
 - `AGENT_API_KEY`: a strong random server-owner key.
 - `OPENROUTER_API_KEY`: the model provider key.
+- `GITHUB_TOKEN`: optional; grant only the repository and Actions permissions needed for the intended agent tasks.
+- `TAVILY_API_KEY`: optional; enables web search.
 
 Optional secrets/variables:
-- `OPENROUTER_BASE_URL` (default: https://openrouter.ai/api/v1)
-- `AGENT_MODEL` (default: openrouter/auto)
-- `GITHUB_TOKEN` (not yet used by the Cloudflare-native task worker).
+- `GITHUB_TOKEN`: enables the same repository, issue, branch, file, pull-request, release, and Actions workflow tools used by the self-hosted backend.
+- `TAVILY_API_KEY`: enables web search.
+- `OPENROUTER_BASE_URL` and `AGENT_MODEL` are configured with production defaults in Wrangler.
+- `GITHUB_ALLOWED_REPOSITORIES` is restricted to the project repository by default; expand deliberately when required.
 
 Never paste secrets into GitHub files, chat, or the Wrangler config.
 
@@ -50,6 +53,6 @@ A Cloudflare deployment is not complete until the D1 ID is configured, migration
 
 ## Current feature boundary
 
-This first Cloudflare runtime provides account auth, durable task records, durable queue delivery, specialist LLM steps, task history, retry/cancel, agent directory, runtime status, and the API routes used by the iOS client. It does not yet port the existing optional Tavily web-search and GitHub write/read tools into the Cloudflare queue consumer. The original Docker backend retains those integrations. Do not describe those integrations as available on the Cloudflare runtime until their Cloudflare-specific adapters are implemented and tested.
+The Cloudflare runtime provides account auth, durable task records, queue-backed specialist execution, persisted step/event history, task retry/cancel, the iOS runtime contract, Tavily web search, public-page retrieval, and GitHub repository/issue/branch/file/pull-request/release/Actions operations. GitHub and web-search tools remain disabled until their corresponding Worker secrets are configured. Task leases are renewed during execution, and a one-minute scheduled trigger re-queues work abandoned by an interrupted Worker invocation.
 
 Cloudflare Workers Free has finite daily request and per-invocation CPU limits. Network wait time does not count as CPU, but Python processing does. Free limits are not an unlimited compute server; monitor usage and provider quotas.
