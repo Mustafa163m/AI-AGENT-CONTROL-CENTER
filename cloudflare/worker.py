@@ -11,7 +11,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-import httpx
+import httpx2 as httpx
 from fastapi import FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from workers import WorkerEntrypoint, asgi
