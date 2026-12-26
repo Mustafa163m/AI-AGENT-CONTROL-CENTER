@@ -85,6 +85,9 @@ describe("durable task admission", () => {
               db.inflight++;
               return { meta: { changes: 1 }, results: [], success: true };
             }
+            if (sql.includes("INSERT INTO events")) {
+              return { meta: { changes: db.tasks.has(String(values[0])) ? 1 : 0 }, results: [], success: true };
+            }
             return { meta: { changes: 1 }, results: [], success: true };
           },
           async first() {
@@ -93,6 +96,11 @@ describe("durable task admission", () => {
           },
           async all() { return { results: [], success: true, meta: { changes: 0 } }; }
         };
+      }
+      async batch(statements) {
+        const results = [];
+        for (const statement of statements) results.push(await statement.run());
+        return results;
       }
     }
     const database = new MemoryDatabase();
