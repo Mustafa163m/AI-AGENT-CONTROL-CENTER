@@ -1,15 +1,30 @@
 import asyncio
 import json
 from pathlib import Path
-from types import SimpleNamespace
+from types import SimpleNamespace, ModuleType
 import sys
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+# The Workers runtime SDK binds to JavaScript globals and is intentionally not
+# importable in CPython. Stub only the entrypoint base classes for unit tests;
+# production compatibility is validated separately by PyWrangler.
+workers_stub = ModuleType("workers")
+class WorkerEntrypoint:
+    pass
+class WorkflowEntrypoint:
+    pass
+class AsgiStub:
+    async def fetch(self, app, request, env):
+        raise RuntimeError("ASGI runtime is only available inside Cloudflare Workers.")
+workers_stub.WorkerEntrypoint = WorkerEntrypoint
+workers_stub.WorkflowEntrypoint = WorkflowEntrypoint
+workers_stub.asgi = AsgiStub()
+sys.modules["workers"] = workers_stub
+
 from worker import AgentTaskWorkflow, _github_repository, _public_http_url, _tool_args, app, password_hash
-from workers import WorkflowEntrypoint
 
 
 def test_tool_args_accepts_structured_json():
