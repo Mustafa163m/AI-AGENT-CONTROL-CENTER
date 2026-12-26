@@ -241,6 +241,7 @@ async def task(tid: str, x_agent_key: str | None = Header(default=None)):
     if not item:
         raise HTTPException(404, "Task not found")
     item["events"] = store.events(tid)
+    item["steps"] = store.steps(tid)
     return item
 
 
