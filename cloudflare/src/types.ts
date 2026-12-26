@@ -36,6 +36,7 @@ export interface Env {
   GITHUB_ALLOWED_REPOSITORIES?: string;
   TAVILY_API_KEY?: string;
   MAX_CONCURRENCY?: string;
+  MAX_INFLIGHT_TASKS?: string;
 }
 export interface TaskRow {
   id: string; title: string; prompt: string; status: string;
@@ -55,5 +56,8 @@ export interface StepRow {
   status: string; started_at: string | null; completed_at: string | null;
 }
 export class HttpError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string, public headers: Record<string, string> = {}) {
+    super(message);
+    this.name = "HttpError";
+  }
 }
