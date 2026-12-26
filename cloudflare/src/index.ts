@@ -224,6 +224,29 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (path === "/api/runtime" && method === "GET") return runtime(request, env);
   return json({ detail: "Not found." }, 404);
 }
+
+async function recoverStalledTasks(env: Env): Promise<void> {
+  const cutoff = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+  const candidates = await dbAll<{ id: string; attempts: number; updated_at: string }>(
+    env.DB,
+    "SELECT id,attempts,updated_at FROM tasks WHERE status IN ('queued','running') AND " +
+    "((lease_token IS NULL AND updated_at<?) OR (lease_expires_at IS NOT NULL AND lease_expires_at<?)) " +
+    "ORDER BY updated_at ASC LIMIT 50",
+    cutoff, cutoff
+  );
+  for (const task of candidates) {
+    try {
+      await env.TASK_QUEUE.send({ task_id: task.id, attempt: task.attempts });
+      await dbRun(env.DB,
+        "UPDATE tasks SET updated_at=? WHERE id=? AND attempts=? AND updated_at=? AND status IN ('queued','running')",
+        isoNow(), task.id, task.attempts, task.updated_at);
+    } catch (error) {
+      console.error("Stalled task recovery enqueue failed", task.id,
+        error instanceof Error ? error.message : String(error));
+    }
+  }
+}
+
 async function handleQueue(batch: QueueBatch<TaskMessage>, env: Env): Promise<void> {
   for (const message of batch.messages) {
     if (batch.queue.endsWith("-dead-letter")) {
@@ -256,5 +279,8 @@ export default {
   },
   async queue(batch: QueueBatch<TaskMessage>, env: Env): Promise<void> {
     await handleQueue(batch, env);
+  },
+  async scheduled(_controller: { scheduledTime: number; cron: string }, env: Env, context: { waitUntil(promise: Promise<unknown>): void }): Promise<void> {
+    context.waitUntil(recoverStalledTasks(env));
   }
 };
