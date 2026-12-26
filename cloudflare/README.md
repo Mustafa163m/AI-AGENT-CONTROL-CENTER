@@ -1,50 +1,79 @@
-# Cloudflare Workers deployment (v4)
+# Agent Control Center v4 — Cloudflare production runtime
 
-This is the production Cloudflare runtime for v4. It does not replace or break the Docker backend.
-It uses Python Workers + FastAPI, D1 for persistent relational data, and Cloudflare Workflows for durable multi-step agent execution. Workflows persist each step, support step-level retries, and can continue across long waits without holding a single request open.
+This is the production Cloudflare runtime for v4. It is a native TypeScript Cloudflare Worker using D1 and Cloudflare Queues (both supported without the Python Workers/Workflows beta). The original Python/FastAPI Docker backend remains separately available for self-hosted deployments.
 
-## Required Cloudflare resources
+## Architecture
 
-Create the D1 database named `agent-control-center-v4` in the same Cloudflare account before deploying. The Workflow is provisioned by the Wrangler configuration; no manually created Queue or dead-letter queue is required.
+- Native TypeScript Worker handles the iOS REST API and integrations.
+- D1 stores accounts, hashed sessions, tasks, events, step results, retries, and execution leases.
+- Cloudflare Queues (GA) deliver durable task-stage messages. Each message advances one persisted stage: plan, tool, specialist, or final synthesis.
+- D1 leases prevent two deliveries from processing the same task stage simultaneously. Queue delivery is at-least-once; GitHub writes use replay checks where supported.
+- A failed queue message is retried and eventually routed to the configured dead-letter queue. The task is marked failed and can be retried from the iOS app.
+- The original Docker backend is not replaced.
 
-The Workflow definition is configured with an eight-instance concurrency limit. Each planning, tool, specialist, and final-synthesis stage is a durable Workflow step. The D1 task row stores the current Workflow instance ID so stale executions cannot overwrite a later retry.
+## One-time Cloudflare resources
 
-## Bind the D1 database
+1. Create a D1 database named \`agent-control-center-v4\` in the same account.
+2. Copy its actual database ID into \`wrangler.jsonc\`, replacing \`REPLACE_WITH_D1_DATABASE_ID\`. The ID is not a secret.
+3. The deployment script creates the primary Queue if it does not exist. Wrangler provisions the dead-letter Queue from the consumer configuration.
+4. The Worker name in the Cloudflare dashboard must match \`agent-control-center-v4\`.
 
-After creating the D1 database, copy its database ID into `cloudflare/wrangler.jsonc` replacing `REPLACE_WITH_D1_DATABASE_ID`. Do not invent an ID. Apply the migration:
+## Workers Builds settings
 
-```bash
-cd cloudflare
-uv run pywrangler d1 migrations apply agent-control-center-v4 --remote
-```
+Connect the repository and select branch \`v4-development\`.
 
-## Worker secrets
+- Root directory: \`cloudflare\`
+- Build command: \`npm install --no-audit --no-fund && npm run typecheck && npm test\`
+- Deploy command: \`npm run deploy\`
+- Preview builds: keep disabled until a separate preview D1 database and Queue are provisioned.
 
-Set these in Worker Settings → Variables and Secrets (as secrets, not plaintext variables):
+The build API token must be scoped to this Cloudflare account and include Account permissions for Workers Scripts: Edit, D1: Edit, and Queues: Edit. Keep the token in the Cloudflare Workers Builds API-token field; never put it in GitHub files or chat.
 
-- `AGENT_API_KEY`: a strong random server-owner key.
-- `OPENROUTER_API_KEY`: the model provider key.
-- `GITHUB_TOKEN`: optional; enables repository, issue, branch, file, pull-request, release, and Actions workflow tools. Grant only the repository and Actions permissions required.
-- `TAVILY_API_KEY`: optional; enables web search.
-- `OPENROUTER_BASE_URL` and `AGENT_MODEL` are configured with production defaults in Wrangler.
-- `GITHUB_ALLOWED_REPOSITORIES` is restricted to the project repository by default; expand deliberately when required.
+## Build-time secrets that are copied to the Worker
 
-Never paste secrets into GitHub files, chat, or the Wrangler config.
+Add these under Workers Builds → Build variables and secrets, selecting Secret for each:
 
-## Build and deploy
+Required:
+- \`AGENT_API_KEY\`: a long, randomly generated server-owner key.
+- \`OPENROUTER_API_KEY\`: the model-provider key used by the server.
 
-The Cloudflare Python Worker uses Python 3.13+ and `workers-py`. From this directory:
+Optional:
+- \`GITHUB_TOKEN\`: enables GitHub repository, issue, branch, file, pull-request, release, and Actions tools. Restrict its repository and Actions permissions.
+- \`TAVILY_API_KEY\`: enables web search.
 
-```bash
-uv sync --group dev
-uv run pywrangler dev
-uv run pywrangler deploy
-```
+The deployment script copies supplied secrets into the Worker using Wrangler secret bulk. The required secrets must be present for deployment to proceed. The values are never committed to the repository. Do not paste secret values into this chat.
 
-A Cloudflare deployment is not complete until the D1 ID is configured, migrations are applied, secrets are set, the Worker and Workflow publish successfully, and `/api/health` reports D1 and Workflow orchestration as available.
+Plaintext runtime configuration such as the model name and GitHub repository allowlist is kept in Wrangler configuration; credentials are not.
 
-## Current feature boundary
+## Deploy and migrations
 
-The Cloudflare runtime provides account auth, durable task records, Workflow-backed specialist execution, persisted step/event history with distinct attempt history across retries, task retry/cancel, the iOS runtime contract, Tavily web search, public-page retrieval, and GitHub repository/issue/branch/file/pull-request/release/Actions operations. GitHub and web-search tools remain disabled until their corresponding Worker secrets are configured. Workflow step state is persisted by Cloudflare and the application result/event history is persisted in D1.
+From the \`cloudflare\` directory, run:
 
-Cloudflare Workers Free has finite quotas. Current documented Workflow limits are 100,000 Workflow executions per day shared with the Workers daily limit, 100 concurrent Workflow instances per account, up to 1,024 steps per Workflow, 10 ms CPU time per step, and 3 days of retained completed Workflow state. The configured per-Workflow concurrency cap is 8. These are service limits, not unlimited compute. Model-provider quotas and optional search-provider quotas are separate. Verify the current Cloudflare limits before making capacity commitments.
+\`\`\`bash
+npm install
+npm run typecheck
+npm test
+npm run deploy
+\`\`\`
+
+The deployment script verifies the D1 ID and required secrets, ensures the Queue exists, applies every pending D1 migration remotely, uploads runtime secrets, and then deploys the Worker.
+
+A successful build alone is not proof of readiness. The deployment is considered ready only when \`/api/health\` reports \`ok: true\`, D1 is available, the Queue binding is present, and the model provider is configured.
+
+## iOS API compatibility
+
+The Worker implements the existing iOS contract: health, registration, login, current account, logout, chat, task creation/list/detail/retry/cancel, agent directory, and runtime metrics. Task and event data is persisted in D1. Task step history is kept separately for each retry attempt.
+
+## Free-plan constraints
+
+Cloudflare Free is not unlimited compute. Current documented limits include:
+- Workers: 100,000 HTTP requests/day, 10 ms CPU per invocation, and 50 external subrequests per invocation.
+- Queues: 10,000 operations/day across reads, writes, and deletes; 24-hour message retention on Free.
+- Queue consumer invocations have a maximum wall-clock duration of 15 minutes.
+- The Worker uses an eight-consumer concurrency cap; the upstream model provider has separate rate and usage limits.
+
+A task uses several Queue operations, so the daily Queue quota is reached sooner than the raw number of user tasks. Monitor usage and provider limits before relying on the service for high-volume work.
+
+## Feature boundaries
+
+GitHub and web search are disabled until their respective optional secrets are supplied. Video generation is not connected; the API reports it as unavailable and must not claim to render video. GitHub write operations are restricted by the configured repository allowlist.
