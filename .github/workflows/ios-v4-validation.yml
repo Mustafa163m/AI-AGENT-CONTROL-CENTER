@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: agent-center-v4-ios-validation
+  group: agent-center-v4-ios-validation-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
