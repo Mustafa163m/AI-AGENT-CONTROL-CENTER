@@ -4,7 +4,9 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-26",
   "workers_dev": true,
-  "observability": { "enabled": true },
+  "observability": {
+    "enabled": true
+  },
   "d1_databases": [
     {
       "binding": "DB",
@@ -15,7 +17,10 @@
   ],
   "queues": {
     "producers": [
-      { "binding": "TASK_QUEUE", "queue": "agent-control-center-v4-tasks" }
+      {
+        "binding": "TASK_QUEUE",
+        "queue": "agent-control-center-v4-tasks"
+      }
     ],
     "consumers": [
       {
@@ -34,5 +39,11 @@
     "GITHUB_API_URL": "https://api.github.com",
     "GITHUB_ALLOWED_REPOSITORIES": "Mustafa163m/AI-AGENT-CONTROL-CENTER",
     "MAX_CONCURRENCY": "8"
+  },
+  "secrets": {
+    "required": [
+      "AGENT_API_KEY",
+      "OPENROUTER_API_KEY"
+    ]
   }
 }
