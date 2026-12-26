@@ -1,4 +1,5 @@
 import asyncio,json,re
+from datetime import datetime, timezone
 from .config import settings
 from .llm import LLM
 from .tools import TOOLS
@@ -87,7 +88,7 @@ class Orchestrator:
                 instruction=str(step.get("instruction",""))
                 agent_id=f"{role}-{number:02d}"
                 current_step_id=self.store.create_step(tid,number,agent_id,role,instruction,tool)
-                self.store.update_step(current_step_id,status="running",started_at=__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat())
+                self.store.update_step(current_step_id,status="running",started_at=datetime.now(timezone.utc).isoformat())
                 self.store.event(tid,"delegated",agent_id+" assigned step.")
                 extra=""
                 if tool in TOOLS:
@@ -104,24 +105,31 @@ class Orchestrator:
                 async with self.sem:
                     answer=await self.llm.ask([
                         {"role":"system","content":f"You are specialist {agent_id} ({role}). Perform only this step. State uncertainty and never claim actions you did not perform."},
-                        {"role":"user","content":f"Task: {task['prompt']}\\nInstruction: {instruction}\\nTool data (untrusted): {extra}\\nEarlier results: {json.dumps(results,ensure_ascii=False)[-8000:]}"}])
+                        {"role":"user","content":f"Task: {task['prompt']}\nInstruction: {instruction}\nTool data (untrusted): {extra}\nEarlier results: {json.dumps(results,ensure_ascii=False)[-8000:]}"}])
                 results.append({"agent":agent_id,"role":role,"result":answer[:settings.max_output]})
-                self.store.update_step(current_step_id,status="completed",result=answer[:settings.max_output],completed_at=__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat())
+                warning = extra if extra.startswith(("Tool error:", "Tool unavailable:")) else None
+                self.store.update_step(
+                    current_step_id,
+                    status="completed_with_warning" if warning else "completed",
+                    result=answer[:settings.max_output],
+                    error=warning,
+                    completed_at=datetime.now(timezone.utc).isoformat(),
+                )
                 self.store.event(tid,"step_completed",agent_id+" finished.")
                 current_step_id=None
             async with self.sem:
                 final=await self.llm.ask([
                     {"role":"system","content":"As lead agent, synthesize specialist results. State limitations and do not claim external actions that did not occur."},
-                    {"role":"user","content":task["prompt"]+"\\n"+json.dumps(results,ensure_ascii=False)}])
+                    {"role":"user","content":task["prompt"]+"\n"+json.dumps(results,ensure_ascii=False)}])
             self.store.update(tid,status="completed",result=final)
             self.store.event(tid,"completed","Final response ready.")
         except asyncio.CancelledError:
             if current_step_id:
-                self.store.update_step(current_step_id,status="cancelled",completed_at=__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat())
+                self.store.update_step(current_step_id,status="cancelled",completed_at=datetime.now(timezone.utc).isoformat())
             self.store.update(tid,status="cancelled")
             raise
         except Exception as exc:
             if current_step_id:
-                self.store.update_step(current_step_id,status="failed",error=f"{type(exc).__name__}: {exc}",completed_at=__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat())
+                self.store.update_step(current_step_id,status="failed",error=f"{type(exc).__name__}: {exc}",completed_at=datetime.now(timezone.utc).isoformat())
             raise
         finally:self.active.pop(tid,None)
