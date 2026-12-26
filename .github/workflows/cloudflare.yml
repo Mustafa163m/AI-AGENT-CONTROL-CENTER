@@ -83,10 +83,17 @@ jobs:
               raise SystemExit("AgentTaskWorkflow class is missing.")
           if "httpx2" not in source or "request.js_object" not in source:
               raise SystemExit("Cloudflare-compatible HTTP/ASGI adapters are missing.")
-          if "REPLACE_WITH_D1_DATABASE_ID" not in config["d1_databases"][0]["database_id"]:
-              raise SystemExit("A real D1 database ID must be configured before deployment.")
+          database_id = config["d1_databases"][0]["database_id"]
+          if database_id != "REPLACE_WITH_D1_DATABASE_ID" and not __import__("re").fullmatch(r"[0-9a-fA-F-]{36}", database_id):
+              raise SystemExit("Configured D1 database ID must be a UUID.")
+          deploy_script = Path("scripts/deploy.sh").read_text(encoding="utf-8")
+          if "REPLACE_WITH_D1_DATABASE_ID" not in deploy_script or "pywrangler d1 migrations apply" not in deploy_script:
+              raise SystemExit("Guarded production deployment script is incomplete.")
           print("Worker configuration and runtime contract validated.")
           PY
+      - name: Validate production deployment script
+        working-directory: cloudflare
+        run: bash -n scripts/deploy.sh
       - name: Validate PyWrangler CLI
         working-directory: cloudflare
         run: uv run pywrangler --version
