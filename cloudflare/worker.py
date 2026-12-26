@@ -3,12 +3,15 @@
 Uses D1 for durable state and Cloudflare Queues for durable task delivery.
 The existing Docker/FastAPI backend remains available for self-hosted installs.
 """
+import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote, urlparse
 from uuid import uuid4
 
 import httpx2 as httpx
