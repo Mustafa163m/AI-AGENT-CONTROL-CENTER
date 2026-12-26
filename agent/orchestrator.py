@@ -29,7 +29,12 @@ class Orchestrator:
         if not self.workers:
             self.workers=[asyncio.create_task(self.worker()) for _ in range(settings.concurrency)]
             for task in self.store.list(100):
-                if task["status"] in {"queued","running"}:await self.queue.put(task["id"])
+                if task["status"] in {"queued","running"}:
+                    if task["status"] == "running":
+                        self.store.interrupt_unfinished_steps(task["id"])
+                        self.store.update(task["id"],status="queued")
+                        self.store.event(task["id"],"recovered","Interrupted task re-queued after backend restart.")
+                    await self.queue.put(task["id"])
 
     async def submit(self,tid):await self.queue.put(tid)
 
