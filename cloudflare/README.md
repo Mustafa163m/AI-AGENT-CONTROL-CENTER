@@ -1,7 +1,7 @@
 # Cloudflare Workers deployment (v4)
 
 This is the production Cloudflare runtime for v4. It does not replace or break the Docker backend.
-It uses Python Workers + FastAPI, D1 for persistent relational data, and Cloudflare Workflows for durable multi-step agent execution. Workflows persist each step, support step-level retries, and can continue across long waits without holding a single queue invocation open.
+It uses Python Workers + FastAPI, D1 for persistent relational data, and Cloudflare Workflows for durable multi-step agent execution. Workflows persist each step, support step-level retries, and can continue across long waits without holding a single request open.
 
 ## Required Cloudflare resources
 
