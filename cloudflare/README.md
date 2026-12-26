@@ -69,10 +69,11 @@ The Worker implements the existing iOS contract: health, registration, login, cu
 Cloudflare Free is not unlimited compute. Current documented limits include:
 - Workers: 100,000 HTTP requests/day, 10 ms CPU per invocation, and 50 external subrequests per invocation.
 - Queues: 10,000 operations/day across reads, writes, and deletes; 24-hour message retention on Free.
+- D1: 5 million rows read/day, 100,000 rows written/day, 500 MB maximum per database, and 5 GB total account storage on Free.
 - Queue consumer invocations have a maximum wall-clock duration of 15 minutes.
 - The Worker uses an eight-consumer concurrency cap; the upstream model provider has separate rate and usage limits.
 
-A task uses several Queue operations, so the daily Queue quota is reached sooner than the raw number of user tasks. Monitor usage and provider limits before relying on the service for high-volume work.
+Each queue message incurs read/write/delete operations. The worker advances one stage per message, so the number of allowed tasks depends on the chosen step count; monitor Queue, D1, Worker, and model-provider usage before relying on the service for high-volume work.
 
 ## Feature boundaries
 
