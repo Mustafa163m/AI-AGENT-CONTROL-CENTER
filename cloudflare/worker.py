@@ -151,7 +151,7 @@ async def health(request: Request):
             "chat": bool(getattr(settings, "OPENROUTER_API_KEY", None)),
             "task_orchestration": bool(getattr(settings, "OPENROUTER_API_KEY", None) and getattr(settings, "TASK_QUEUE", None)),
             "github": bool(getattr(settings, "GITHUB_TOKEN", None)),
-            "web_search": False,
+            "web_search": bool(getattr(settings, "TAVILY_API_KEY", None)),
             "video_generation": False
         }
     }
@@ -191,6 +191,8 @@ async def login(body: LoginBody, request: Request):
         await run(database, "INSERT INTO auth_attempts(ip_hash,attempted_at) VALUES(?,?)", ip_hash, now())
         raise HTTPException(401, "Email or password is incorrect.")
     await run(database, "DELETE FROM auth_attempts WHERE ip_hash=?", ip_hash)
+    await run(database, "DELETE FROM auth_attempts WHERE attempted_at<?",
+              (datetime.now(timezone.utc) - timedelta(days=1)).isoformat())
     return await create_session(database, user)
 
 
@@ -321,8 +323,15 @@ async def retry_task(task_id: str, request: Request,
               task_id, now(), "retry_requested", "Task retry queued.")
     queue = getattr(env(request), "TASK_QUEUE", None)
     if queue is None:
+        await run(database, "UPDATE tasks SET status='failed',error=?,updated_at=? WHERE id=?",
+                  "Queue binding is unavailable.", now(), task_id)
         raise HTTPException(503, "Task queue is not configured.")
-    await queue.send({"task_id": task_id})
+    try:
+        await queue.send({"task_id": task_id})
+    except Exception as exc:
+        await run(database, "UPDATE tasks SET status='failed',error=?,updated_at=? WHERE id=?",
+                  "Queue publish failed: " + str(exc)[:500], now(), task_id)
+        raise HTTPException(503, "Task queue is temporarily unavailable.")
     return await first(database, "SELECT * FROM tasks WHERE id=?", task_id)
 
 
@@ -355,14 +364,17 @@ async def agents(request: Request, offset: int = 0, limit: int = 100,
 @app.get("/api/runtime")
 async def runtime(request: Request, x_agent_key: str | None = Header(default=None)):
     await require_actor(request, x_agent_key)
+    counts = await rows(db(request), "SELECT status,COUNT(*) AS count FROM tasks GROUP BY status")
+    by_status = {str(item["status"]): int(item["count"]) for item in counts}
     settings = env(request)
-    queue = getattr(settings, "TASK_QUEUE", None)
-    metrics = await queue.metrics() if queue else {}
-    return {"api_version":"4.0.0-cloudflare",
-            "runtime":{"worker_kind":"cloudflare-queue-consumer",
-                       "queue_backlog":getattr(metrics, "backlogCount", None),
-                       "durable_queue":bool(queue),
-                       "database":"D1"}}
+    return {"api_version":"4.0.0-cloudflare", "runtime":{
+        "worker_coroutines": 1,
+        "max_concurrency": max(1, min(250, int(getattr(settings, "MAX_CONCURRENCY", 8)))),
+        "active_tasks": by_status.get("running", 0),
+        "queued_tasks": by_status.get("queued", 0),
+        "logical_agent_identities": 5000,
+        "worker_kind": "cloudflare-queues"
+    }}
 
 
 async def process_task(settings, database, task_id):
