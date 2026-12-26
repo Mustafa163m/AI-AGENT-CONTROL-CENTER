@@ -138,10 +138,14 @@ async def health(request: Request):
     except Exception:
         database_ok = False
     settings = env(request)
+    queue_ok = bool(getattr(settings, "TASK_QUEUE", None))
+    auth_ok = bool(getattr(settings, "AGENT_API_KEY", None))
+    provider_ok = bool(getattr(settings, "OPENROUTER_API_KEY", None))
     return {
-        "ok": database_ok,
+        "ok": database_ok and queue_ok and auth_ok and provider_ok,
         "database": "D1" if database_ok else "unavailable",
-        "queue": "Cloudflare Queues" if getattr(settings, "TASK_QUEUE", None) else "unavailable",
+        "queue": "Cloudflare Queues" if queue_ok else "unavailable",
+        "configuration": {"admin_key": auth_ok, "model_provider": provider_ok},
         "api_version": "4.0.0-cloudflare",
         "features": {
             "chat": bool(getattr(settings, "OPENROUTER_API_KEY", None)),
@@ -157,18 +161,16 @@ async def health(request: Request):
 async def register(body: RegisterBody, request: Request, x_agent_key: str | None = Header(default=None)):
     await require_actor(request, x_agent_key)
     database = db(request)
-    count = await first(database, "SELECT COUNT(*) AS count FROM users")
-    if int(count["count"]) != 0:
-        raise HTTPException(409, "This server already has its owner account.")
     email = normalized_email(body.email)
     salt = secrets.token_bytes(16).hex()
     user = {"id": str(uuid4()), "email": email}
-    try:
-        await run(database,
-            "INSERT INTO users(id,email,password_salt,password_hash,created_at) VALUES(?,?,?,?,?)",
-            user["id"], email, salt, password_hash(body.password, salt), now())
-    except Exception:
-        raise HTTPException(409, "An account with this email already exists.")
+    inserted = await run(database, """
+        INSERT INTO users(id,email,password_salt,password_hash,created_at)
+        SELECT ?,?,?,?,?
+        WHERE NOT EXISTS (SELECT 1 FROM users)
+    """, user["id"], email, salt, password_hash(body.password, salt), now())
+    if int(getattr(inserted.meta, "changes", 0)) != 1:
+        raise HTTPException(409, "This server already has its owner account.")
     return {"created": True, "user": user}
 
 
