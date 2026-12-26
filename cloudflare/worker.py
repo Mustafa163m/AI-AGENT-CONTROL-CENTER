@@ -369,7 +369,7 @@ async def cancel_task(task_id: str, request: Request,
     task = await first(database, "SELECT id FROM tasks WHERE id=?", task_id)
     if not task:
         raise HTTPException(404, "Task not found")
-    await run(database, "UPDATE tasks SET status='cancelled',lease_expires_at=NULL,updated_at=? WHERE id=?", now(), task_id)
+    await run(database, "UPDATE tasks SET status='cancelled',updated_at=? WHERE id=?", now(), task_id)
     await run(database, "INSERT INTO events(task_id,at,kind,detail) VALUES(?,?,?,?)",
               task_id, now(), "cancelled", "Cancellation requested.")
     return {"cancelled": True}
