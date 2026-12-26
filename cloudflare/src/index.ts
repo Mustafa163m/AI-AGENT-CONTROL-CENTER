@@ -125,7 +125,7 @@ async function taskRoute(request: Request, env: Env, taskId: string, action: str
     ]);
     const changed = Number(retryBatch[0]?.meta?.changes ?? 0);
     if (!changed) {
-      const count = await dbFirst(env.DB,
+      const count = await dbFirst<{ count: number }>(env.DB,
         "SELECT COUNT(*) AS count FROM tasks WHERE status IN ('queued','running')");
       if (Number(count?.count ?? 0) >= maxInflightTasks(env)) {
         throw new HttpError(429, "وصل الخادم إلى الحد الأقصى للمهام النشطة والمنتظرة. أعد المحاولة بعد توفر مساحة.", {
