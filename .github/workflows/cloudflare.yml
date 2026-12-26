@@ -48,8 +48,8 @@ jobs:
             throw new Error("Required runtime secrets are not declared.");
           }
           const deploy = fs.readFileSync("scripts/deploy.sh", "utf8");
-          for (const required of ["wrangler d1 migrations apply", "wrangler secret bulk", "wrangler deploy", "REPLACE_WITH_D1_DATABASE_ID"]) {
-            if (!deploy.includes(required)) throw new Error("Deployment guard missing: " + required);
+          for (const required of ["wrangler d1 list", "wrangler d1 create", "wrangler queues create", "wrangler d1 migrations apply", "wrangler secret bulk", "wrangler deploy"]) {
+            if (!deploy.includes(required)) throw new Error("Deployment bootstrap missing: " + required);
           }
           if (fs.existsSync("worker.py") || fs.existsSync("pyproject.toml")) {
             throw new Error("Obsolete Python beta runtime must not remain in the production Cloudflare directory.");
