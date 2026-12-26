@@ -76,11 +76,18 @@ class Store:
     def create_step(self,tid,ordinal,agent_id,role,instruction,tool):
         step_id=str(uuid.uuid4())
         with self.db() as c:
+            row=c.execute("SELECT COALESCE(MAX(ordinal),0)+1 FROM task_steps WHERE task_id=?",(tid,)).fetchone()
+            next_ordinal=int(row[0])
             c.execute("""INSERT INTO task_steps(
                 id,task_id,ordinal,agent_id,role,instruction,tool,status
             ) VALUES(?,?,?,?,?,?,?,?)""",
-            (step_id,tid,ordinal,agent_id,role,str(instruction)[:6000],str(tool)[:120],"planned"))
+            (step_id,tid,next_ordinal,agent_id,role,str(instruction)[:6000],str(tool)[:120],"planned"))
         return step_id
+
+    def interrupt_unfinished_steps(self,tid):
+        with self.db() as c:
+            c.execute("""UPDATE task_steps SET status='interrupted', completed_at=?
+                         WHERE task_id=? AND status IN ('planned','running')""",(now(),tid))
 
     def update_step(self,step_id,**kw):
         allowed={"status","result","error","started_at","completed_at"}
