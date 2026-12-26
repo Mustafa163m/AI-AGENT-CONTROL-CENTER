@@ -801,6 +801,11 @@ private struct TaskDetailSheet: View {
                                                 Text("#\(step.ordinal) · \(step.agent_id)")
                                                     .font(.system(size: 10, weight: .bold, design: .rounded))
                                                     .foregroundStyle(CenterStyle.cyan)
+                                                if let attempt = step.attempt, attempt > 0 {
+                                                    Text("محاولة \(attempt + 1)")
+                                                        .font(.system(size: 9, weight: .medium))
+                                                        .foregroundStyle(CenterStyle.muted)
+                                                }
                                                 Spacer()
                                                 StatusPill(text: statusLabel(step.status), color: statusColor(step.status))
                                             }
