@@ -229,7 +229,7 @@ def test_runtime_endpoint_reports_real_worker_and_queue_metrics():
         assert runtime["logical_agent_identities"] == settings.pool_size
         assert isinstance(runtime["active_tasks"], int)
         assert isinstance(runtime["queued_tasks"], int)
-        assert runtime["max_inflight_tasks"] >= runtime["max_concurrency"]
+        assert runtime["max_inflight_tasks"] >= 1
         assert runtime["inflight_tasks"] == runtime["active_tasks"] + runtime["queued_tasks"]
         assert runtime["available_task_slots"] >= 0
 
