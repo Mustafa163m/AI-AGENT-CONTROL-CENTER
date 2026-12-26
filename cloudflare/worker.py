@@ -1,6 +1,6 @@
-"""Cloudflare-native API for Agent Control Center v4.
+"""Cloudflare-native production API for Agent Control Center v4.
 
-Uses D1 for durable state and Cloudflare Queues for durable task delivery.
+Uses D1 for durable state and Python Workflows for durable multi-step execution.
 The existing Docker/FastAPI backend remains available for self-hosted installs.
 """
 import base64
@@ -18,6 +18,12 @@ import httpx2 as httpx
 from fastapi import FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from workers import WorkerEntrypoint, WorkflowEntrypoint, asgi
+
+try:
+    from js import Object as JSObject, TextEncoder, Uint8Array, crypto as webcrypto
+    from pyodide.ffi import to_js
+except ImportError:
+    JSObject = TextEncoder = Uint8Array = webcrypto = to_js = None
 
 app = FastAPI(title="Agent Control Center", version="4.0.0-cloudflare")
 
@@ -69,8 +75,25 @@ def normalized_email(value):
     return email
 
 
-def password_hash(password, salt_hex):
-    return hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt_hex), 310_000).hex()
+async def password_hash(password, salt_hex):
+    salt = bytes.fromhex(salt_hex)
+    if webcrypto is not None:
+        # Use the Workers' native WebCrypto implementation instead of spending
+        # the Free-plan Python CPU budget in a pure-Python PBKDF2 loop.
+        password_bytes = TextEncoder.new().encode(password)
+        salt_bytes = Uint8Array.new(list(salt))
+        key = await webcrypto.subtle.importKey(
+            "raw", password_bytes, "PBKDF2", False, to_js(["deriveBits"])
+        )
+        algorithm = to_js({
+            "name": "PBKDF2",
+            "salt": salt_bytes,
+            "iterations": 310_000,
+            "hash": "SHA-256",
+        }, dict_converter=JSObject.fromEntries)
+        derived = await webcrypto.subtle.deriveBits(algorithm, key, 256)
+        return bytes(Uint8Array.new(derived).to_py()).hex()
+    return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 310_000).hex()
 
 
 async def actor(request: Request, key: str | None):
@@ -171,7 +194,7 @@ async def register(body: RegisterBody, request: Request, x_agent_key: str | None
         INSERT INTO users(id,email,password_salt,password_hash,created_at)
         SELECT ?,?,?,?,?
         WHERE NOT EXISTS (SELECT 1 FROM users)
-    """, user["id"], email, salt, password_hash(body.password, salt), now())
+    """, user["id"], email, salt, await password_hash(body.password, salt), now())
     if int(getattr(inserted.meta, "changes", 0)) != 1:
         raise HTTPException(409, "This server already has its owner account.")
     return {"created": True, "user": user}
@@ -190,7 +213,7 @@ async def login(body: LoginBody, request: Request):
     if int(attempts["count"]) >= 8:
         raise HTTPException(429, "Too many sign-in attempts. Try again in 15 minutes.")
     user = await first(database, "SELECT * FROM users WHERE email=?", email)
-    if not user or not hmac.compare_digest(password_hash(body.password, user["password_salt"]), user["password_hash"]):
+    if not user or not hmac.compare_digest(await password_hash(body.password, user["password_salt"]), user["password_hash"]):
         await run(database, "INSERT INTO auth_attempts(ip_hash,attempted_at) VALUES(?,?)", ip_hash, now())
         raise HTTPException(401, "Email or password is incorrect.")
     await run(database, "DELETE FROM auth_attempts WHERE ip_hash=?", ip_hash)
