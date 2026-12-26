@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 npm run typecheck
@@ -75,7 +75,11 @@ for (const key of ["AGENT_API_KEY", "OPENROUTER_API_KEY", "GITHUB_TOKEN", "TAVIL
 }
 fs.writeFileSync(file, JSON.stringify(secrets), { mode: 0o600 });
 NODE
-if ! DEPLOY_OUTPUT="$(npx wrangler deploy --secrets-file "$SECRET_FILE" 2>&1)"; then
+if ! npx wrangler secret bulk "$SECRET_FILE"; then
+  echo "Failed to upload runtime secrets to Cloudflare." >&2
+  exit 1
+fi
+if ! DEPLOY_OUTPUT="$(npx wrangler deploy 2>&1)"; then
   printf '%s\n' "$DEPLOY_OUTPUT"
   exit 1
 fi
