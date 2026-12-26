@@ -327,6 +327,7 @@ private struct DashboardView: View {
     @EnvironmentObject private var api: APIClient
     let onShowTasks: () -> Void
     @State private var health: HealthInfo?
+    @State private var runtime: RuntimeMetrics?
     @State private var tasks: [TaskItem] = []
     @State private var error: String?
     @State private var loading = false
@@ -347,15 +348,15 @@ private struct DashboardView: View {
                     heroPanel
 
                     HStack(spacing: 10) {
-                        MetricTile(title: "هويات الوكلاء", value: health?.pool_size.map { $0.formatted() } ?? "—", icon: "person.3.fill", accent: CenterStyle.purple)
-                        MetricTile(title: "التزامن الفعلي", value: health?.max_concurrency.map(String.init) ?? "—", icon: "waveform.path", accent: CenterStyle.cyan)
+                        MetricTile(title: "عمال التنفيذ الفعليون", value: runtime?.worker_coroutines.formatted() ?? "—", icon: "person.3.fill", accent: CenterStyle.purple)
+                        MetricTile(title: "حد التزامن", value: runtime?.max_concurrency.formatted() ?? "—", icon: "waveform.path", accent: CenterStyle.cyan)
                         MetricTile(title: "المهام المكتملة", value: completedCount.formatted(), icon: "checkmark.circle.fill", accent: CenterStyle.green)
                     }
                     .padding(.horizontal, 20)
 
                     HStack(spacing: 10) {
-                        MetricTile(title: "مهام قيد التنفيذ", value: activeCount.formatted(), icon: "bolt.fill", accent: CenterStyle.orange)
-                        MetricTile(title: "المهام المعروضة", value: tasks.count.formatted(), icon: "square.stack.3d.up.fill", accent: CenterStyle.blue)
+                        MetricTile(title: "مهام نشطة", value: runtime?.active_tasks.formatted() ?? activeCount.formatted(), icon: "bolt.fill", accent: CenterStyle.orange)
+                        MetricTile(title: "في قائمة الانتظار", value: runtime?.queued_tasks.formatted() ?? "—", icon: "hourglass", accent: CenterStyle.blue)
                     }
                     .padding(.horizontal, 20)
 
@@ -473,10 +474,12 @@ private struct DashboardView: View {
         defer { loading = false }
         async let healthRequest = api.health()
         async let tasksRequest = api.tasks()
+        async let runtimeRequest = api.runtime()
         do {
-            let (newHealth, newTasks) = try await (healthRequest, tasksRequest)
+            let (newHealth, newTasks, newRuntime) = try await (healthRequest, tasksRequest, runtimeRequest)
             health = newHealth
             tasks = newTasks
+            runtime = newRuntime.runtime
             error = nil
         } catch {
             self.error = error.localizedDescription
