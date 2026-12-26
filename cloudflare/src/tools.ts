@@ -2,15 +2,17 @@ import type { Env } from "./types";
 
 function errorText(error: unknown): string { return error instanceof Error ? error.message : String(error); }
 function isPrivateHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) return true;
-  if (host === "::1" || host === "::" || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80:") || host.startsWith("ff")) return true;
+  const host = hostname.toLowerCase().replace(/^\\[|\\]$/g, "").replace(/\\.$/, "");
+  if (host.includes(":")) return true; // IPv6 is intentionally excluded to avoid mapped/link-local ambiguity.
+  if (["localhost", "home.arpa"].includes(host) ||
+      [".localhost", ".local", ".internal", ".lan", ".home", ".corp", ".intranet", ".test", ".example", ".invalid"].some(suffix => host.endsWith(suffix))) return true;
   const parts = host.split(".");
-  if (parts.length === 4 && parts.every(part => /^\d+$/.test(part) && Number(part) >= 0 && Number(part) <= 255)) {
-    const [a, b] = parts.map(Number);
+  if (parts.length === 4 && parts.every(part => /^\\d+$/.test(part) && Number(part) >= 0 && Number(part) <= 255)) {
+    const [a, b, c] = parts.map(Number);
     if (a === 0 || a === 10 || a === 127 || a >= 224 || (a === 169 && b === 254) ||
-        (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
-        (a === 100 && b >= 64 && b <= 127)) return true;
+        (a === 172 && b >= 16 && b <= 31) || (a === 192 && (b === 168 || b === 0 || (b === 2 && c === 0) || (b === 88 && c === 99))) ||
+        (a === 198 && ((b === 18 || b === 19) || (b === 51 && c === 100))) ||
+        (a === 203 && b === 0 && c === 113) || (a === 100 && b >= 64 && b <= 127)) return true;
   }
   return false;
 }
