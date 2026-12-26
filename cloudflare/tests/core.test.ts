@@ -61,6 +61,9 @@ describe("GitHub repository boundary", () => {
       GITHUB_TOKEN: token, GITHUB_ALLOWED_REPOSITORIES: " , "
     } as never, { repository: "owner/repo" })).toThrow(/allowlist/i);
   });
+  it("rejects dot-segment repository names", () => {
+    expect(() => repositoryName({ GITHUB_TOKEN: token, GITHUB_ALLOWED_REPOSITORIES: "../repo" } as never, { repository: "../repo" })).toThrow();
+  });
   it("rejects repositories outside the configured allowlist", () => {
     expect(() => repositoryName({
       GITHUB_TOKEN: token, GITHUB_ALLOWED_REPOSITORIES: "owner/allowed"
@@ -74,7 +77,7 @@ describe("public URL safety", () => {
   it.each([
     "file:///etc/passwd", "http://localhost/", "http://127.0.0.1/",
     "http://10.0.0.1/", "http://192.168.1.1/", "http://service.local/",
-    "http://service.internal/", "http://user:pass@example.com/"
+    "http://service.internal/", "http://[::1]/", "http://[::ffff:127.0.0.1]/", "http://192.0.2.1/", "http://198.51.100.10/", "http://203.0.113.10/", "http://service.local./", "http://user:pass@example.com/"
   ])("blocks unsafe URL %s", value => {
     expect(() => safePublicUrl(value)).toThrow();
   });
