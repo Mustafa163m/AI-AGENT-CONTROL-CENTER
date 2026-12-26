@@ -248,6 +248,24 @@ final class APIClient: ObservableObject {
         catch { throw APIError.decoding }
     }
 
+    func restoreSession() async {
+        guard !sessionToken.isEmpty else { return }
+        do {
+            let account: AccountInfo = try await request("/api/auth/me")
+            accountEmail = account.email
+            UserDefaults.standard.set(account.email, forKey: "accountEmail")
+        } catch APIError.unauthorized {
+            clearLocalSession()
+        } catch {
+            // A temporary network failure must not erase a valid saved session.
+        }
+    }
+
+    private func clearLocalSession() {
+        sessionToken = ""
+        accountEmail = nil
+        UserDefaults.standard.removeObject(forKey: "accountEmail")
+    }
     func registerAccount(email: String, password: String) async throws {
         let payload = ["email": email, "password": password]
         let data = try JSONSerialization.data(withJSONObject: payload)
@@ -264,10 +282,13 @@ final class APIClient: ObservableObject {
     }
 
     func logoutAccount() async throws {
-        let _: [String: Bool] = try await request("/api/auth/logout", method: "POST")
-        sessionToken = ""
-        accountEmail = nil
-        UserDefaults.standard.removeObject(forKey: "accountEmail")
+        do {
+            let _: [String: Bool] = try await request("/api/auth/logout", method: "POST")
+        } catch APIError.unauthorized {
+            clearLocalSession()
+            return
+        }
+        clearLocalSession()
     }
 
     func health() async throws -> HealthInfo {
