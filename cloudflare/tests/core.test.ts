@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { constantTimeEqual, normalizedEmail, passwordHash } from "../src/security";
-import { normalizePlan, safePublicUrl, repositoryName } from "../src/tools";
+import { normalizePlan, safePublicUrl, repositoryName, readLimitedText } from "../src/tools";
 import { createTask, maxInflightTasks } from "../src/tasks";
 
 describe("authentication primitives", () => {
@@ -80,6 +80,14 @@ describe("public URL safety", () => {
     "http://service.internal/", "http://[::1]/", "http://[::ffff:127.0.0.1]/", "http://192.0.2.1/", "http://198.51.100.10/", "http://203.0.113.10/", "http://service.local./", "http://user:pass@example.com/"
   ])("blocks unsafe URL %s", value => {
     expect(() => safePublicUrl(value)).toThrow();
+  });
+});
+describe("bounded external responses", () => {
+  it("reads a response within the configured byte limit", async () => {
+    await expect(readLimitedText(new Response("small response"), 32)).resolves.toBe("small response");
+  });
+  it("rejects oversized external responses", async () => {
+    await expect(readLimitedText(new Response("this response is too large"), 8)).rejects.toThrow(/size limit/i);
   });
 });
 describe("durable task admission", () => {
