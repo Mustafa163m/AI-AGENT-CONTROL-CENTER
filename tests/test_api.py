@@ -247,3 +247,41 @@ def test_task_steps_are_persisted_in_order(tmp_path):
     assert steps[0]["result"] == "Implementation finished"
     assert steps[1]["status"] == "running"
     assert steps[1]["agent_id"] == "reviewer-02"
+
+
+def test_interrupted_steps_are_marked_and_retry_ordinals_continue(tmp_path):
+    from agent.store import Store
+
+    store = Store(str(tmp_path / "recovery.db"))
+    task = store.create("Recover this task", "Recovery", ["lead-orchestrator"], 4)
+    first = store.create_step(task["id"], 1, "coder-01", "coder", "First attempt", "none")
+    store.update_step(first, status="running", started_at="2026-12-26T10:00:00+00:00")
+    store.interrupt_unfinished_steps(task["id"])
+    second = store.create_step(task["id"], 1, "coder-01", "coder", "Retry attempt", "none")
+
+    steps = store.steps(task["id"])
+    assert steps[0]["status"] == "interrupted"
+    assert steps[1]["ordinal"] == 2
+    assert steps[1]["status"] == "planned"
+
+
+def test_failed_task_retry_endpoint(monkeypatch, tmp_path):
+    import asyncio
+    from fastapi.testclient import TestClient
+    from agent import api as api_module
+    from agent.store import Store
+
+    test_store = Store(str(tmp_path / "retry.db"))
+    task = test_store.create("Retry this task", "Retry", ["lead-orchestrator"], 2)
+    test_store.update(task["id"], status="failed", error="temporary failure")
+
+    async def fake_submit(task_id):
+        assert task_id == task["id"]
+
+    monkeypatch.setattr(api_module, "store", test_store)
+    monkeypatch.setattr(api_module.engine, "submit", fake_submit)
+    with TestClient(api_module.app) as client:
+        response = client.post(f"/api/tasks/{task['id']}/retry")
+    assert response.status_code == 200
+    assert response.json()["status"] == "queued"
+    assert response.json()["error"] is None
