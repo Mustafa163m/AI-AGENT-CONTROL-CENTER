@@ -22,8 +22,12 @@ export async function sha256(value: string): Promise<string> {
 }
 export async function passwordHash(password: string, saltHex: string): Promise<string> {
   const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
+  // Use an ArrayBuffer-backed view: TypeScript's newer typed-array generics
+  // correctly distinguish ArrayBuffer from SharedArrayBuffer-backed views.
+  const salt = new Uint8Array(new ArrayBuffer(16));
+  salt.set(fromHex(saltHex));
   const derived = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", salt: fromHex(saltHex), iterations: 310_000, hash: "SHA-256" },
+    { name: "PBKDF2", salt, iterations: 310_000, hash: "SHA-256" },
     key, 256
   );
   return hex(new Uint8Array(derived));
