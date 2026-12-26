@@ -204,7 +204,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (path === "/api/chat" && method === "POST") return chat(request, env);
   if (path === "/api/tasks" && method === "POST") return submitTask(request, env);
   if (path === "/api/tasks" && method === "GET") return listTasks(request, env);
-  const match = path.match(new RegExp("^/api/tasks/([^/]+)(?:/(retry|cancel))?$"));
+  const match = path.match(/^\/api\/tasks\/([^/]+)(?:\/(retry|cancel))?$/);
   if (match) {
     let taskId = "";
     try { taskId = decodeURIComponent(match[1]); }
