@@ -277,7 +277,7 @@ private func statusColor(_ status: String?) -> Color {
     case "completed": return CenterStyle.green
     case "running": return CenterStyle.cyan
     case "queued", "planned": return CenterStyle.orange
-    case "completed_with_warning": return CenterStyle.orange
+    case "completed_with_warning", "interrupted": return CenterStyle.orange
     case "failed", "cancelled": return Color(hex: 0xFF788A)
     default: return CenterStyle.muted
     }
@@ -289,6 +289,7 @@ private func statusLabel(_ status: String?) -> String {
     case "running": return "قيد التنفيذ"
     case "queued", "planned": return "بالانتظار"
     case "completed_with_warning": return "مكتملة بتحذير"
+    case "interrupted": return "توقفت بسبب إعادة التشغيل"
     case "failed": return "فشلت"
     case "cancelled": return "ملغاة"
     default: return "غير معروفة"
@@ -875,6 +876,21 @@ private struct TaskDetailSheet: View {
                             Text(actionError).font(.system(size: 11)).foregroundStyle(Color(hex: 0xFF8795))
                         }
 
+                        if item.status == "failed" || item.status == "cancelled" {
+                            Button { Task { await retryTask() } } label: {
+                                HStack {
+                                    Image(systemName: "arrow.clockwise.circle.fill")
+                                    Text("إعادة تنفيذ المهمة")
+                                }
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(Color(hex: 0x07131D))
+                                .frame(maxWidth: .infinity).frame(height: 48)
+                                .background(CenterStyle.cyan, in: RoundedRectangle(cornerRadius: 14))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(loading)
+                        }
+
                         if isActive {
                             Button(role: .destructive) { Task { await cancelTask() } } label: {
                                 HStack {
@@ -920,6 +936,14 @@ private struct TaskDetailSheet: View {
         defer { loading = false }
         do { item = try await api.task(item.id); actionError = nil }
         catch { actionError = error.localizedDescription }
+    }
+
+    private func retryTask() async {
+        do {
+            item = try await api.retry(item.id)
+            actionError = nil
+            await reload()
+        } catch { actionError = error.localizedDescription }
     }
 
     private func cancelTask() async {
