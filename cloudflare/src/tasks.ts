@@ -94,17 +94,18 @@ export async function processTaskMessage(message: TaskMessage, env: Env): Promis
         taskId, message.attempt, ordinal);
       const toolAlreadyRecorded = !!toolStep &&
         ["tool_completed", "tool_failed", "completed", "completed_with_warning"].includes(toolStep.status);
+      let toolWasExecuted = false;
       if (!toolAlreadyRecorded) {
         let toolResult = "";
         let toolStatus = "tool_completed";
         if (spec.tool !== "none") {
           try {
             toolResult = await runTool(env, spec.tool, spec.tool_input, taskId + ":" + message.attempt + ":" + ordinal);
-            await addEvent(env, taskId, "tool_completed", "Step " + ordinal + " completed tool " + spec.tool + ".");
+            toolWasExecuted = true;
           } catch (error) {
             toolResult = "Tool error: " + errorText(error).slice(0, 1000);
             toolStatus = "tool_failed";
-            await addEvent(env, taskId, "tool_failed", spec.tool + ": " + errorText(error).slice(0, 500));
+            toolWasExecuted = true;
           }
         }
         await dbRun(env.DB,
@@ -116,6 +117,11 @@ export async function processTaskMessage(message: TaskMessage, env: Env): Promis
         toolStep = await dbFirst<StepRow>(env.DB,
           "SELECT * FROM task_steps WHERE task_id=? AND attempt=? AND ordinal=?",
           taskId, message.attempt, ordinal);
+      }
+      if (toolWasExecuted && toolStep?.status === "tool_completed") {
+        await addEvent(env, taskId, "tool_completed", "Step " + ordinal + " completed tool " + spec.tool + ".");
+      } else if (toolWasExecuted && toolStep?.status === "tool_failed") {
+        await addEvent(env, taskId, "tool_failed", spec.tool + ": " + String(toolStep.tool_result ?? "").slice(0, 500));
       }
       const previous = await dbAll<StepRow>(env.DB,
         "SELECT * FROM task_steps WHERE task_id=? AND attempt=? AND result IS NOT NULL ORDER BY ordinal",
