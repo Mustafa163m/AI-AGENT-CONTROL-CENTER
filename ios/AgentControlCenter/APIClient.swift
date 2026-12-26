@@ -82,6 +82,21 @@ struct TaskItem: Codable, Identifiable {
     let error: String?
     let max_steps: Int?
     let events: [TaskEvent]?
+    let steps: [TaskStep]?
+}
+
+struct TaskStep: Codable, Identifiable {
+    let id: String
+    let ordinal: Int
+    let agent_id: String
+    let role: String
+    let instruction: String
+    let tool: String
+    let status: String
+    let result: String?
+    let error: String?
+    let started_at: String?
+    let completed_at: String?
 }
 
 struct TaskEvent: Codable, Identifiable {
