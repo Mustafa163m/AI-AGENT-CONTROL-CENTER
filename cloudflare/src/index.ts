@@ -20,12 +20,15 @@ function boundedInteger(value: unknown, fallback: number, minimum: number, maxim
 async function health(env: Env): Promise<Response> {
   let databaseOk = false;
   try {
-    databaseOk = !!(await dbFirst<{ name: string }>(
-      env.DB, "SELECT name FROM sqlite_master WHERE type='table' AND name='tasks'"));
+    const requiredTables = ["users", "sessions", "auth_attempts", "tasks", "events", "task_steps"];
+    const tables = await dbAll<{ name: string }>(
+      env.DB, "SELECT name FROM sqlite_master WHERE type='table' AND name IN (?,?,?,?,?,?)", ...requiredTables);
+    databaseOk = requiredTables.every(name => tables.some(table => table.name === name));
   } catch { databaseOk = false; }
   const provider = !!env.OPENROUTER_API_KEY;
   const queue = !!env.TASK_QUEUE;
   const adminKey = !!env.AGENT_API_KEY;
+  const github = !!env.GITHUB_TOKEN && !!env.GITHUB_ALLOWED_REPOSITORIES?.split(",").some(item => item.trim());
   return json({
     ok: databaseOk && provider && queue && adminKey,
     database: databaseOk ? "D1" : "unavailable",
@@ -36,10 +39,10 @@ async function health(env: Env): Promise<Response> {
     max_concurrency: boundedInteger(env.MAX_CONCURRENCY, 8, 1, 100),
     max_inflight_tasks: maxInflightTasks(env),
     authentication_required: true,
-    configuration: { admin_key: adminKey, model_provider: provider },
+    configuration: { admin_key: adminKey, model_provider: provider, task_queue: queue },
     features: {
       chat: provider, task_orchestration: provider && queue,
-      github: !!env.GITHUB_TOKEN && !!env.GITHUB_ALLOWED_REPOSITORIES?.split(",").some(item => item.trim()), web_search: !!env.TAVILY_API_KEY, video_generation: false
+      github, web_search: !!env.TAVILY_API_KEY, video_generation: false
     }
   });
 }
