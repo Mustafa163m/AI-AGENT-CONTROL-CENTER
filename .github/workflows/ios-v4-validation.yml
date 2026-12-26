@@ -91,10 +91,8 @@ jobs:
         run: |
           set -euo pipefail
           ICON="ios/AgentControlCenter/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
-          BACKEND_CONFIG="ios/AgentControlCenter/ProductionBackend.plist"
           test -s "$ICON" || { echo "Release blocked: production AppIcon.png is missing." >&2; exit 1; }
-          test -s "$BACKEND_CONFIG" || { echo "Release blocked: bundled production backend configuration is missing." >&2; exit 1; }
-          /usr/libexec/PlistBuddy -c 'Print :BackendBaseURL' "$BACKEND_CONFIG" | grep -E '^https://[^[:space:]]+$'
+          echo "Icon asset exists. Backend configuration is intentionally deferred to a post-install setup."
 
       - name: Publish v4 unsigned IPA to GitHub Release
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/v4-development'
@@ -111,6 +109,6 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --title "Agent Control Center iOS v4.0.0 — unsigned build ${GITHUB_RUN_NUMBER}" \
-              --notes "Native SwiftUI iPhone app v4.0.0. This IPA is unsigned and must be re-signed with a matching Apple certificate and provisioning profile before installation. The Cloudflare backend must be deployed and health-checked separately."
+              --notes "Native SwiftUI iPhone app v4.0.0. This IPA is unsigned and must be re-signed with a matching Apple certificate and provisioning profile before installation. The backend is intentionally not configured in this build; configure its HTTPS URL later in app settings after deployment."
           fi
           echo "Published v4 release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG"
