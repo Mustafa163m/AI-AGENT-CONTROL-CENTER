@@ -6,7 +6,8 @@ import { normalizePlan, runTool } from "./tools";
 
 function errorText(error: unknown): string { return error instanceof Error ? error.message : String(error); }
 export function maxInflightTasks(env: Env): number {
-  const configured = Number(env.MAX_INFLIGHT_TASKS ?? 256);
+  const raw = env.MAX_INFLIGHT_TASKS?.trim();
+  const configured = raw ? Number(raw) : 256;
   return Number.isFinite(configured) ? Math.max(1, Math.min(10000, Math.trunc(configured))) : 256;
 }
 async function addEvent(env: Env, taskId: string, kind: string, detail: string): Promise<void> {
@@ -46,8 +47,13 @@ export async function createTask(env: Env, prompt: string, title: string, maxSte
   try {
     await enqueueNext(env, id, 0);
   } catch (error) {
-    await dbRun(env.DB, "UPDATE tasks SET status='failed',error=?,updated_at=? WHERE id=?",
-      "Queue publish failed: " + errorText(error).slice(0, 500), isoNow(), id);
+    const failure = "Queue publish failed: " + errorText(error).slice(0, 500);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE tasks SET status='failed',error=?,updated_at=? WHERE id=?")
+        .bind(failure, isoNow(), id),
+      env.DB.prepare("INSERT INTO events(task_id,at,kind,detail) VALUES(?,?,?,?)")
+        .bind(id, isoNow(), "error", failure)
+    ]);
     throw new HttpError(503, "Task queue is temporarily unavailable.");
   }
   const task = await dbFirst<TaskRow>(env.DB, "SELECT * FROM tasks WHERE id=?", id);
