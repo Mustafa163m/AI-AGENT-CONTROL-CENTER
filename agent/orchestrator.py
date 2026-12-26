@@ -9,6 +9,17 @@ class Orchestrator:
         self.store=store;self.llm=LLM();self.queue=asyncio.Queue()
         self.sem=asyncio.Semaphore(settings.concurrency);self.workers=[];self.active={}
 
+    def runtime_snapshot(self):
+        """Return live scheduler metrics; logical identities are not running workers."""
+        return {
+            "worker_coroutines": len(self.workers),
+            "max_concurrency": settings.concurrency,
+            "active_tasks": len(self.active),
+            "queued_tasks": self.queue.qsize(),
+            "logical_agent_identities": settings.pool_size,
+            "worker_kind": "asyncio-coroutine",
+        }
+
     def agents(self):
         return [{"id":f"agent-{i:04d}","role":ROLES[(i-1)%len(ROLES)],"state":"virtual/available"}
                 for i in range(1,settings.pool_size+1)]
