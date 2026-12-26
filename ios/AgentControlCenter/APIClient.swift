@@ -109,6 +109,20 @@ struct HealthInfo: Codable {
     let features: HealthFeatures?
 }
 
+struct RuntimeMetrics: Codable {
+    let worker_coroutines: Int
+    let max_concurrency: Int
+    let active_tasks: Int
+    let queued_tasks: Int
+    let logical_agent_identities: Int
+    let worker_kind: String
+}
+
+struct RuntimeResponse: Codable {
+    let api_version: String
+    let runtime: RuntimeMetrics
+}
+
 struct AgentPage: Codable {
     let total: Int
     let offset: Int
@@ -231,6 +245,10 @@ final class APIClient: ObservableObject {
         healthInfo = value
         lastChecked = Date()
         return value
+    }
+
+    func runtime() async throws -> RuntimeResponse {
+        try await request("/api/runtime")
     }
 
     func tasks() async throws -> [TaskItem] {
