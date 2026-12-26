@@ -824,6 +824,18 @@ private struct TaskDetailSheet: View {
                                                 .font(.system(size: 11, weight: .medium))
                                                 .foregroundStyle(.white)
                                                 .fixedSize(horizontal: false, vertical: true)
+                                            if let toolOutput = step.tool_result, !toolOutput.isEmpty {
+                                                VStack(alignment: .leading, spacing: 4) {
+                                                    Text("مخرجات الأداة · \(step.tool)")
+                                                        .font(.system(size: 9, weight: .bold))
+                                                        .foregroundStyle(CenterStyle.purple)
+                                                    Text(toolOutput)
+                                                        .font(.system(size: 10))
+                                                        .foregroundStyle(Color.white.opacity(0.70))
+                                                        .textSelection(.enabled)
+                                                        .fixedSize(horizontal: false, vertical: true)
+                                                }
+                                            }
                                             if let result = step.result, !result.isEmpty {
                                                 Text(result)
                                                     .font(.system(size: 10))
@@ -1432,7 +1444,7 @@ private struct SettingsView: View {
                     }
                     .padding(.horizontal, 20)
 
-                    Text("AGENT CONTROL CENTER  •  v3.0.0  •  iOS 16+")
+                    Text("AGENT CONTROL CENTER  •  v4.0.0  •  iOS 16+")
                         .font(.system(size: 9, weight: .bold, design: .rounded))
                         .tracking(1.3)
                         .foregroundStyle(CenterStyle.muted.opacity(0.8))
