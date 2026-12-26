@@ -367,9 +367,16 @@ async def process_task(settings, database, task_id):
     task = await first(database, "SELECT * FROM tasks WHERE id=?", task_id)
     if not task or task["status"] in {"completed", "cancelled"}:
         return
-    await run(database, "UPDATE tasks SET status='running',error=NULL,updated_at=? WHERE id=?", now(), task_id)
+    claim = await run(database,
+        "UPDATE tasks SET status='running',error=NULL,updated_at=? WHERE id=? AND status IN ('queued','failed')",
+        now(), task_id)
+    if int(getattr(claim.meta, "changes", 0)) == 0:
+        return
+    await run(database,
+        "UPDATE task_steps SET status='interrupted',completed_at=? WHERE task_id=? AND status='running'",
+        now(), task_id)
     await run(database, "INSERT INTO events(task_id,at,kind,detail) VALUES(?,?,?,?)",
-              task_id, now(), "started", "Durable queue consumer started task.")
+              task_id, now(), "started", "Durable queue consumer claimed task.")
     try:
         plan_raw = await model_call(settings, [
             {"role":"system","content":'Plan the task into JSON only: {"steps":[{"role":"researcher|analyst|writer|coder|reviewer|generalist","instruction":"..."}]}. Keep within the requested step limit.'},
@@ -382,7 +389,11 @@ async def process_task(settings, database, task_id):
         if not plan:
             plan = [{"role":"generalist","instruction":"Complete the requested task directly."}]
         results = []
-        for ordinal, step in enumerate(plan, 1):
+        previous = await first(database,
+            "SELECT COALESCE(MAX(ordinal),0) AS last_ordinal FROM task_steps WHERE task_id=?", task_id)
+        next_ordinal = int(previous["last_ordinal"]) + 1
+        for index, step in enumerate(plan):
+            ordinal = next_ordinal + index
             current = await first(database, "SELECT status FROM tasks WHERE id=?", task_id)
             if not current or current["status"] == "cancelled":
                 return
@@ -425,7 +436,8 @@ class Default(WorkerEntrypoint):
     async def queue(self, batch):
         for message in batch.messages:
             try:
-                task_id = message.body.get("task_id")
+                body = message.body
+                task_id = body.get("task_id") if isinstance(body, dict) else getattr(body, "task_id", None)
                 if not task_id:
                     raise ValueError("Queue message is missing task_id.")
                 await process_task(self.env, self.env.DB, str(task_id))
