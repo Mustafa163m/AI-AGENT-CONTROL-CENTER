@@ -82,7 +82,7 @@ export async function processTaskMessage(message: TaskMessage, env: Env): Promis
     if (task.stage === "plan") {
       const raw = await openRouter(env, [
         { role: "system", content:
-          "Plan the requested work as JSON only: {\\"steps\\":[{\\"role\\":\\"researcher|analyst|writer|coder|reviewer|generalist\\",\\"instruction\\":\\"...\\",\\"tool\\":\\"none|web_search|fetch_public_page|github_repo_info|github_create_issue|github_create_branch|github_write_file|github_open_pull_request|github_list_releases|github_list_workflow_runs|github_dispatch_workflow|github_get_workflow_run|github_workflow_artifacts\\",\\"tool_input\\":{}}]}. Use tools only when useful. Tool inputs must be JSON objects. Never claim work is complete." },
+          `Plan the requested work as JSON only: {"steps":[{"role":"researcher|analyst|writer|coder|reviewer|generalist","instruction":"...","tool":"none|web_search|fetch_public_page|github_repo_info|github_create_issue|github_create_branch|github_write_file|github_open_pull_request|github_list_releases|github_list_workflow_runs|github_dispatch_workflow|github_get_workflow_run|github_workflow_artifacts","tool_input":{}}]}. Use tools only when useful. Tool inputs must be JSON objects. Never claim work is complete.` },
         { role: "user", content: task.prompt }
       ]);
       const plan = normalizePlan(raw, Math.max(1, Math.min(task.max_steps, 20)));
