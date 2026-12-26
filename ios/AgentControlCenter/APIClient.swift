@@ -155,6 +155,11 @@ private struct CancelResponse: Decodable {
     let cancelled: Bool
 }
 
+private struct ServerErrorResponse: Decodable {
+    let detail: String?
+    let message: String?
+}
+
 enum APIError: LocalizedError {
     case invalidURL
     case server(String)
@@ -215,7 +220,9 @@ final class APIClient: ObservableObject {
 
         var req = URLRequest(url: url)
         req.httpMethod = method
-        req.timeoutInterval = 45
+        // The chat route performs an upstream model request that may take up to
+        // 90 seconds; keep the client alive long enough to receive its response.
+        req.timeoutInterval = path == "/api/chat" ? 120 : 45
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         let activeKey = sessionToken.isEmpty ? apiKey : sessionToken
