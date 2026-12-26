@@ -1321,6 +1321,11 @@ private struct SettingsView: View {
                                 .autocorrectionDisabled()
                                 .padding(13)
                                 .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
+                            if api.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                Label("التطبيق يعمل بدون خادم حالياً. بعد تجهيز الخادم، نضيف رابطه هنا لتفعيل المحادثة الذكية وتنفيذ المهام.", systemImage: "info.circle.fill")
+                                    .font(.system(size: 10)).foregroundStyle(CenterStyle.orange)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                             if isLocalhost {
                                 Label("هذا العنوان يشير إلى الآيفون نفسه، وليس إلى جهاز الكمبيوتر أو الخادم السحابي.", systemImage: "info.circle.fill")
                                     .font(.system(size: 10)).foregroundStyle(CenterStyle.orange)
