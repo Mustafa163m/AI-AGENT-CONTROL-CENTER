@@ -5,6 +5,9 @@ from .llm import LLM
 from .tools import TOOLS
 ROLES=("planner","researcher","analyst","writer","coder","reviewer","generalist")
 
+class QueueSaturated(Exception):
+    """Raised when the configured in-flight task budget is exhausted."""
+
 class Orchestrator:
     def __init__(self,store):
         self.store=store;self.llm=LLM();self.queue=asyncio.Queue()
@@ -17,6 +20,10 @@ class Orchestrator:
             "max_concurrency": settings.concurrency,
             "active_tasks": len(self.active),
             "queued_tasks": self.queue.qsize(),
+            "inflight_tasks": self.queue.qsize() + len(self.active),
+            "max_inflight_tasks": settings.max_inflight_tasks,
+            "available_task_slots": max(0, settings.max_inflight_tasks - self.queue.qsize() - len(self.active)),
+            "saturated": self.queue.qsize() + len(self.active) >= settings.max_inflight_tasks,
             "logical_agent_identities": settings.pool_size,
             "worker_kind": "asyncio-coroutine",
         }
@@ -36,7 +43,11 @@ class Orchestrator:
                         self.store.event(task["id"],"recovered","Interrupted task re-queued after backend restart.")
                     await self.queue.put(task["id"])
 
-    async def submit(self,tid):await self.queue.put(tid)
+    async def submit(self,tid):
+        # Admission is non-blocking and atomic on the event loop.
+        if self.queue.qsize() + len(self.active) >= settings.max_inflight_tasks:
+            raise QueueSaturated("Server is at its configured in-flight task capacity.")
+        self.queue.put_nowait(tid)
 
     async def cancel(self,tid):
         active=self.active.get(tid)
