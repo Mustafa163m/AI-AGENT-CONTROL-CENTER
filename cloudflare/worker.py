@@ -17,7 +17,7 @@ from uuid import uuid4
 import httpx2 as httpx
 from fastapi import FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
-from workers import WorkerEntrypoint, asgi
+from workers import WorkerEntrypoint, WorkflowEntrypoint, asgi
 
 app = FastAPI(title="Agent Control Center", version="4.0.0-cloudflare")
 
@@ -141,18 +141,18 @@ async def health(request: Request):
     except Exception:
         database_ok = False
     settings = env(request)
-    queue_ok = bool(getattr(settings, "TASK_QUEUE", None))
+    workflow_ok = bool(getattr(settings, "AGENT_TASK_WORKFLOW", None))
     auth_ok = bool(getattr(settings, "AGENT_API_KEY", None))
     provider_ok = bool(getattr(settings, "OPENROUTER_API_KEY", None))
     return {
-        "ok": database_ok and queue_ok and auth_ok and provider_ok,
+        "ok": database_ok and workflow_ok and auth_ok and provider_ok,
         "database": "D1" if database_ok else "unavailable",
-        "queue": "Cloudflare Queues" if queue_ok else "unavailable",
+        "orchestration": "Cloudflare Workflows" if workflow_ok else "unavailable",
         "configuration": {"admin_key": auth_ok, "model_provider": provider_ok},
         "api_version": "4.0.0-cloudflare",
         "features": {
-            "chat": bool(getattr(settings, "OPENROUTER_API_KEY", None)),
-            "task_orchestration": bool(getattr(settings, "OPENROUTER_API_KEY", None) and getattr(settings, "TASK_QUEUE", None)),
+            "chat": provider_ok,
+            "task_orchestration": bool(provider_ok and workflow_ok),
             "github": bool(getattr(settings, "GITHUB_TOKEN", None)),
             "web_search": bool(getattr(settings, "TAVILY_API_KEY", None)),
             "video_generation": False
@@ -217,9 +217,9 @@ async def logout(request: Request, x_agent_key: str | None = Header(default=None
 
 async def create_task(request, prompt, title, max_steps):
     settings = env(request)
-    queue = getattr(settings, "TASK_QUEUE", None)
-    if queue is None:
-        raise HTTPException(503, "Cloudflare Queue TASK_QUEUE is not configured.")
+    workflow = getattr(settings, "AGENT_TASK_WORKFLOW", None)
+    if workflow is None:
+        raise HTTPException(503, "Cloudflare Workflow binding AGENT_TASK_WORKFLOW is not configured.")
     task_id = str(uuid4())
     stamp = now()
     database = db(request)
@@ -228,13 +228,13 @@ async def create_task(request, prompt, title, max_steps):
         VALUES(?,?,?,'queued',?,?,?)
     """, task_id, title[:160], prompt, stamp, stamp, max_steps)
     await run(database, "INSERT INTO events(task_id,at,kind,detail) VALUES(?,?,?,?)",
-              task_id, stamp, "queued", "Task accepted and written to durable queue.")
+              task_id, stamp, "queued", "Task accepted for durable Workflow execution.")
     try:
-        await queue.send({"task_id": task_id})
+        await workflow.create(params={"task_id": task_id})
     except Exception as exc:
         await run(database, "UPDATE tasks SET status='failed',error=?,updated_at=? WHERE id=?",
-                  "Queue publish failed: " + str(exc)[:500], now(), task_id)
-        raise HTTPException(503, "Task queue is temporarily unavailable.")
+                  "Workflow creation failed: " + str(exc)[:500], now(), task_id)
+        raise HTTPException(503, "Task orchestration is temporarily unavailable.")
     return await first(database, "SELECT * FROM tasks WHERE id=?", task_id)
 
 
@@ -320,21 +320,19 @@ async def retry_task(task_id: str, request: Request,
         raise HTTPException(404, "Task not found")
     if task["status"] not in {"failed", "cancelled"}:
         raise HTTPException(409, "Only failed or cancelled tasks can be retried.")
-    await run(database, "UPDATE tasks SET status='queued',result=NULL,error=NULL,lease_expires_at=NULL,updated_at=? WHERE id=?",
+    workflow = getattr(env(request), "AGENT_TASK_WORKFLOW", None)
+    if workflow is None:
+        raise HTTPException(503, "Task Workflow is not configured.")
+    await run(database, "UPDATE tasks SET status='queued',result=NULL,error=NULL,updated_at=?,attempts=attempts+1 WHERE id=?",
               now(), task_id)
     await run(database, "INSERT INTO events(task_id,at,kind,detail) VALUES(?,?,?,?)",
-              task_id, now(), "retry_requested", "Task retry queued.")
-    queue = getattr(env(request), "TASK_QUEUE", None)
-    if queue is None:
-        await run(database, "UPDATE tasks SET status='failed',error=?,updated_at=? WHERE id=?",
-                  "Queue binding is unavailable.", now(), task_id)
-        raise HTTPException(503, "Task queue is not configured.")
+              task_id, now(), "retry_requested", "A new durable Workflow execution was requested.")
     try:
-        await queue.send({"task_id": task_id})
+        await workflow.create(params={"task_id": task_id})
     except Exception as exc:
         await run(database, "UPDATE tasks SET status='failed',error=?,updated_at=? WHERE id=?",
-                  "Queue publish failed: " + str(exc)[:500], now(), task_id)
-        raise HTTPException(503, "Task queue is temporarily unavailable.")
+                  "Workflow creation failed: " + str(exc)[:500], now(), task_id)
+        raise HTTPException(503, "Task orchestration is temporarily unavailable.")
     return await first(database, "SELECT * FROM tasks WHERE id=?", task_id)
 
 
@@ -370,13 +368,15 @@ async def runtime(request: Request, x_agent_key: str | None = Header(default=Non
     counts = await rows(db(request), "SELECT status,COUNT(*) AS count FROM tasks GROUP BY status")
     by_status = {str(item["status"]): int(item["count"]) for item in counts}
     settings = env(request)
+    capacity = max(1, min(100, int(getattr(settings, "MAX_CONCURRENCY", 8))))
+    active = by_status.get("running", 0)
     return {"api_version":"4.0.0-cloudflare", "runtime":{
-        "worker_coroutines": 1,
-        "max_concurrency": max(1, min(250, int(getattr(settings, "MAX_CONCURRENCY", 8)))),
-        "active_tasks": by_status.get("running", 0),
+        "worker_coroutines": active,
+        "max_concurrency": capacity,
+        "active_tasks": active,
         "queued_tasks": by_status.get("queued", 0),
         "logical_agent_identities": 5000,
-        "worker_kind": "cloudflare-queues"
+        "worker_kind": "cloudflare-workflows"
     }}
 
 
