@@ -80,6 +80,7 @@ struct RootView: View {
         .environment(\.layoutDirection, .rightToLeft)
         .preferredColorScheme(appearanceMode == "system" ? nil : (appearanceMode == "light" ? .light : .dark))
         .tint(CenterStyle.cyan)
+        .task { await api.restoreSession() }
     }
 }
 
@@ -276,7 +277,8 @@ private func statusColor(_ status: String?) -> Color {
     switch (status ?? "").lowercased() {
     case "completed": return CenterStyle.green
     case "running": return CenterStyle.cyan
-    case "queued": return CenterStyle.orange
+    case "queued", "planned": return CenterStyle.orange
+    case "completed_with_warning", "interrupted": return CenterStyle.orange
     case "failed", "cancelled": return Color(hex: 0xFF788A)
     default: return CenterStyle.muted
     }
@@ -286,7 +288,9 @@ private func statusLabel(_ status: String?) -> String {
     switch (status ?? "").lowercased() {
     case "completed": return "مكتملة"
     case "running": return "قيد التنفيذ"
-    case "queued": return "بالانتظار"
+    case "queued", "planned": return "بالانتظار"
+    case "completed_with_warning": return "مكتملة بتحذير"
+    case "interrupted": return "توقفت بسبب إعادة التشغيل"
     case "failed": return "فشلت"
     case "cancelled": return "ملغاة"
     default: return "غير معروفة"
@@ -327,12 +331,18 @@ private struct DashboardView: View {
     @EnvironmentObject private var api: APIClient
     let onShowTasks: () -> Void
     @State private var health: HealthInfo?
+    @State private var runtime: RuntimeMetrics?
     @State private var tasks: [TaskItem] = []
     @State private var error: String?
     @State private var loading = false
 
     private var completedCount: Int { tasks.filter { $0.status == "completed" }.count }
     private var activeCount: Int { tasks.filter { $0.status == "running" || $0.status == "queued" }.count }
+    private var capacityLabel: String {
+        guard let runtime, let available = runtime.available_task_slots,
+              let maximum = runtime.max_inflight_tasks else { return "—" }
+        return "\(available)/\(maximum)"
+    }
 
     var body: some View {
         NavigationStack {
@@ -347,15 +357,21 @@ private struct DashboardView: View {
                     heroPanel
 
                     HStack(spacing: 10) {
-                        MetricTile(title: "هويات الوكلاء", value: health?.pool_size.map { $0.formatted() } ?? "—", icon: "person.3.fill", accent: CenterStyle.purple)
-                        MetricTile(title: "التزامن الفعلي", value: health?.max_concurrency.map(String.init) ?? "—", icon: "waveform.path", accent: CenterStyle.cyan)
+                        MetricTile(title: "عمال التنفيذ الفعليون", value: runtime?.worker_coroutines.formatted() ?? "—", icon: "person.3.fill", accent: CenterStyle.purple)
+                        MetricTile(title: "حد التزامن", value: runtime?.max_concurrency.formatted() ?? "—", icon: "waveform.path", accent: CenterStyle.cyan)
                         MetricTile(title: "المهام المكتملة", value: completedCount.formatted(), icon: "checkmark.circle.fill", accent: CenterStyle.green)
                     }
                     .padding(.horizontal, 20)
 
                     HStack(spacing: 10) {
-                        MetricTile(title: "مهام قيد التنفيذ", value: activeCount.formatted(), icon: "bolt.fill", accent: CenterStyle.orange)
-                        MetricTile(title: "المهام المعروضة", value: tasks.count.formatted(), icon: "square.stack.3d.up.fill", accent: CenterStyle.blue)
+                        MetricTile(title: "مهام نشطة", value: runtime?.active_tasks.formatted() ?? activeCount.formatted(), icon: "bolt.fill", accent: CenterStyle.orange)
+                        MetricTile(title: "في قائمة الانتظار", value: runtime?.queued_tasks.formatted() ?? "—", icon: "hourglass", accent: CenterStyle.blue)
+                    }
+                    .padding(.horizontal, 20)
+
+                    HStack(spacing: 10) {
+                        MetricTile(title: "إجمالي المهام المحمّلة", value: runtime?.inflight_tasks?.formatted() ?? "—", icon: "square.stack.3d.up", accent: CenterStyle.cyan)
+                        MetricTile(title: "السعة المتاحة / القصوى", value: capacityLabel, icon: "gauge", accent: runtime?.saturated == true ? CenterStyle.orange : CenterStyle.green)
                     }
                     .padding(.horizontal, 20)
 
@@ -473,10 +489,12 @@ private struct DashboardView: View {
         defer { loading = false }
         async let healthRequest = api.health()
         async let tasksRequest = api.tasks()
+        async let runtimeRequest = api.runtime()
         do {
-            let (newHealth, newTasks) = try await (healthRequest, tasksRequest)
+            let (newHealth, newTasks, newRuntime) = try await (healthRequest, tasksRequest, runtimeRequest)
             health = newHealth
             tasks = newTasks
+            runtime = newRuntime.runtime
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -785,6 +803,58 @@ private struct TaskDetailSheet: View {
                             }
                         }
 
+                        if let steps = item.steps, !steps.isEmpty {
+                            Panel {
+                                VStack(alignment: .leading, spacing: 12) {
+                                    SectionHeading(title: "خطوات التنفيذ", detail: "\(steps.count) خطوة محفوظة")
+                                    ForEach(steps) { step in
+                                        VStack(alignment: .leading, spacing: 7) {
+                                            HStack {
+                                                Text("#\(step.ordinal) · \(step.agent_id)")
+                                                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                                                    .foregroundStyle(CenterStyle.cyan)
+                                                if let attempt = step.attempt, attempt > 0 {
+                                                    Text("محاولة \(attempt + 1)")
+                                                        .font(.system(size: 9, weight: .medium))
+                                                        .foregroundStyle(CenterStyle.muted)
+                                                }
+                                                Spacer()
+                                                StatusPill(text: statusLabel(step.status), color: statusColor(step.status))
+                                            }
+                                            Text(step.instruction)
+                                                .font(.system(size: 11, weight: .medium))
+                                                .foregroundStyle(.white)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                            if let toolOutput = step.tool_result, !toolOutput.isEmpty {
+                                                VStack(alignment: .leading, spacing: 4) {
+                                                    Text("مخرجات الأداة · \(step.tool)")
+                                                        .font(.system(size: 9, weight: .bold))
+                                                        .foregroundStyle(CenterStyle.purple)
+                                                    Text(toolOutput)
+                                                        .font(.system(size: 10))
+                                                        .foregroundStyle(Color.white.opacity(0.70))
+                                                        .textSelection(.enabled)
+                                                        .fixedSize(horizontal: false, vertical: true)
+                                                }
+                                            }
+                                            if let result = step.result, !result.isEmpty {
+                                                Text(result)
+                                                    .font(.system(size: 10))
+                                                    .foregroundStyle(Color.white.opacity(0.72))
+                                                    .textSelection(.enabled)
+                                                    .fixedSize(horizontal: false, vertical: true)
+                                            }
+                                            if let error = step.error, !error.isEmpty {
+                                                Text(error).font(.system(size: 10)).foregroundStyle(Color(hex: 0xFF8795))
+                                            }
+                                        }
+                                        .padding(11)
+                                        .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 13))
+                                    }
+                                }
+                            }
+                        }
+
                         if let result = item.result, !result.isEmpty {
                             Panel {
                                 VStack(alignment: .leading, spacing: 10) {
@@ -835,6 +905,21 @@ private struct TaskDetailSheet: View {
                             Text(actionError).font(.system(size: 11)).foregroundStyle(Color(hex: 0xFF8795))
                         }
 
+                        if item.status == "failed" || item.status == "cancelled" {
+                            Button { Task { await retryTask() } } label: {
+                                HStack {
+                                    Image(systemName: "arrow.clockwise.circle.fill")
+                                    Text("إعادة تنفيذ المهمة")
+                                }
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(Color(hex: 0x07131D))
+                                .frame(maxWidth: .infinity).frame(height: 48)
+                                .background(CenterStyle.cyan, in: RoundedRectangle(cornerRadius: 14))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(loading)
+                        }
+
                         if isActive {
                             Button(role: .destructive) { Task { await cancelTask() } } label: {
                                 HStack {
@@ -880,6 +965,14 @@ private struct TaskDetailSheet: View {
         defer { loading = false }
         do { item = try await api.task(item.id); actionError = nil }
         catch { actionError = error.localizedDescription }
+    }
+
+    private func retryTask() async {
+        do {
+            item = try await api.retry(item.id)
+            actionError = nil
+            await reload()
+        } catch { actionError = error.localizedDescription }
     }
 
     private func cancelTask() async {
@@ -1228,6 +1321,11 @@ private struct SettingsView: View {
                                 .autocorrectionDisabled()
                                 .padding(13)
                                 .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
+                            if api.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                Label("التطبيق يعمل بدون خادم حالياً. بعد تجهيز الخادم، نضيف رابطه هنا لتفعيل المحادثة الذكية وتنفيذ المهام.", systemImage: "info.circle.fill")
+                                    .font(.system(size: 10)).foregroundStyle(CenterStyle.orange)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                             if isLocalhost {
                                 Label("هذا العنوان يشير إلى الآيفون نفسه، وليس إلى جهاز الكمبيوتر أو الخادم السحابي.", systemImage: "info.circle.fill")
                                     .font(.system(size: 10)).foregroundStyle(CenterStyle.orange)
@@ -1270,13 +1368,13 @@ private struct SettingsView: View {
                                 Image(systemName: "server.rack").foregroundStyle(CenterStyle.cyan)
                                 Text("ما عندك خادم؟").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
                             }
-                            Text("الخادم البرمجي مرفق بالمشروع، لكنه يحتاج تشغيل على كمبيوتر أو استضافة سحابية. افتح دليل الإعداد لمعرفة الخطوات وإنشاء مفتاح الوصول تلقائياً.")
+                            Text("خادم النسخة الرابعة يعمل على Cloudflare، ويحتاج إعداد حساب Cloudflare ومفاتيح الخدمة مرة واحدة. افتح دليل v4 لمعرفة خطوات الإعداد الآمنة.")
                                 .font(.system(size: 10)).foregroundStyle(CenterStyle.muted)
                                 .fixedSize(horizontal: false, vertical: true)
-                            Link(destination: URL(string: "https://github.com/Mustafa163m/AI-AGENT-CONTROL-CENTER/blob/main/DEPLOYMENT.md")!) {
+                            Link(destination: URL(string: "https://github.com/Mustafa163m/AI-AGENT-CONTROL-CENTER/blob/v4-development/cloudflare/README.md")!) {
                                 HStack(spacing: 8) {
                                     Image(systemName: "book.closed.fill")
-                                    Text("فتح دليل تشغيل الخادم")
+                                    Text("فتح دليل إعداد خادم v4")
                                     Spacer()
                                     Image(systemName: "arrow.up.right")
                                 }
@@ -1352,7 +1450,7 @@ private struct SettingsView: View {
                     }
                     .padding(.horizontal, 20)
 
-                    Text("AGENT CONTROL CENTER  •  v3.0.0  •  iOS 16+")
+                    Text("AGENT CONTROL CENTER  •  v4.0.0  •  iOS 16+")
                         .font(.system(size: 9, weight: .bold, design: .rounded))
                         .tracking(1.3)
                         .foregroundStyle(CenterStyle.muted.opacity(0.8))

@@ -1,65 +1,79 @@
-# AI Agent Control Center
+# Agent Control Center v4.0.0
 
-Self-hosted lead-agent orchestration with specialist delegation, persistent tasks, a local dashboard/API, and an MCP interface for Claude Desktop.
+A native SwiftUI iPhone control center connected to a durable AI task runtime. The v4 product consists of the iOS app in `ios/` and a native TypeScript Cloudflare Worker in `cloudflare/`.
 
-## Included
-- Lead orchestrator that plans bounded work and delegates specialist steps.
-- Up to 5,000 stable logical specialist identities across planning, research, analysis, writing, coding, review, and general work.
-- Real model inference through OpenRouter's OpenAI-compatible API.
-- SQLite task history and event log.
-- FastAPI dashboard and task API.
-- MCP stdio tools for Claude Desktop.
-- Optional Tavily web search and bounded public-page retrieval.
-- Conversational `/api/chat` endpoint that answers greetings and ordinary questions, or queues multi-step work.
-- Optional GitHub integration for repository inspection, branch creation, text-file commits, issues, pull requests, workflow dispatch/status, bounded run waiting, release assets, and Actions artifact links.
+## Product capabilities
 
-Important: 5,000 is the logical pool size, not 5,000 separate model processes or concurrent inference sessions. Actual model calls are capped by MAX_CONCURRENCY and provider quotas. Free model availability depends on provider offerings and limits.
+- Arabic-first, right-to-left SwiftUI interface for iPhone (iOS 16+).
+- AI chat that distinguishes direct conversation from multi-step work.
+- Durable task orchestration using Cloudflare Queues, with D1-backed task, event, retry and step history.
+- Specialist roles for planning, research, analysis, writing, coding, review and general work.
+- 5,000 logical agent identities. This is a directory/pool of identities, not 5,000 simultaneous compute workers.
+- Actual queue consumer concurrency is configured separately (default 8); task admission is bounded by `MAX_INFLIGHT_TASKS` (default 256).
+- Account registration/login, server-owner bootstrap, hashed sessions and Keychain-backed iOS session storage.
+- Live health/runtime metrics, task events, specialist outputs, final reports, cancellation and retry.
+- Optional web search (Tavily) and repository-scoped GitHub operations.
+- Appearance controls and persistent chat history.
 
-## Run locally
-Requires Python 3.11+.
+## Repository layout
 
-~~~bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -e .
-cp .env.example .env
-~~~
+- `ios/`: native SwiftUI iPhone application and Xcode project.
+- `cloudflare/`: production v4 TypeScript Worker, D1 migrations, Queues configuration, tests and deployment script.
+- Python/FastAPI backend files outside `cloudflare/`: legacy self-hosted runtime retained for existing deployments; they are not the v4 Cloudflare runtime.
 
-Set OPENROUTER_API_KEY in the local .env file, then run:
+## Cloudflare production runtime
 
-~~~bash
-agent-center
-~~~
+Connect this repository to Cloudflare Workers Builds and configure:
 
-Open http://127.0.0.1:8787 locally. For iPhone access on the same Wi-Fi, set OPENROUTER_API_KEY and a long random AGENT_API_KEY in .env, keep HOST=0.0.0.0, then run docker compose up --build -d. Docker publishes port 8787 on the host network and keeps SQLite data in a named persistent volume. Find the computer's LAN IPv4 address and enter http://<computer-LAN-IP>:8787 in the iPhone app, together with the same AGENT_API_KEY. Use HTTPS for access over the public internet. Non-loopback hosts and GitHub integration are rejected unless AGENT_API_KEY is configured.
+- Branch: `v4-development`
+- Root directory: `cloudflare`
+- Build command: `npm install --no-audit --no-fund`
+- Deploy command: `npm run deploy`
+- Preview builds: disabled until separate preview D1 and Queue resources are configured.
 
-## Connect Claude Desktop
-Follow docs/CLAUDE_MCP.md. Claude connects to the local MCP process and can call submit_task, get_task, list_tasks, list_agent_pools, and cancel_task.
+The deployment script runs TypeScript checks and unit tests, finds or creates the D1 database, ensures task and dead-letter Queues exist, applies versioned migrations, uploads runtime secrets with the Worker, deploys it, and verifies the live `/api/health` endpoint.
 
-## Configuration
-See .env.example. Key settings:
-- OPENROUTER_API_KEY: model provider key.
-- AGENT_MODEL: model identifier accepted by OpenRouter.
-- AGENT_POOL_SIZE: logical identities, 1–5000.
-- MAX_CONCURRENCY: simultaneous inference requests, 1–64.
-- AGENT_API_KEY: optional API authentication for mobile/backend calls.
-- GITHUB_TOKEN: optional fine-grained GitHub token with only the repository permissions you need (Metadata read, Contents read/write, Issues read/write, Pull requests read/write, Actions read/write if you want the agent to start workflows).
-- GITHUB_ALLOWED_REPOSITORIES: optional comma-separated owner/repo allowlist. The example limits agent operations to this project repository; add another repository explicitly when needed.
-- ENABLE_WEB_SEARCH=true and TAVILY_API_KEY: optional web search.
+Required Workers Builds secrets (mark each as Secret):
 
-The mobile chat sends conversation messages to `/api/chat`. Multi-step requests become tracked tasks; the iOS client polls task state and displays the final report. Actual work is limited to configured integrations. Video generation is not included until a supported video provider is connected; a written concept or storyboard must never be presented as a rendered video.
+- `AGENT_API_KEY`: long random server-owner key. Used by the app to bootstrap the first owner account.
+- `OPENROUTER_API_KEY`: model-provider key, used only by the server.
 
-## Scope and safety
-There is no universal access to every app or authenticated website. Each integration needs its own supported connector, credentials, and permissions. The initial build intentionally excludes unrestricted shell execution, login/CAPTCHA bypass, and unsupervised high-impact actions. See docs/ARCHITECTURE.md.
+Optional secrets:
 
-This is a functional initial foundation requiring local installation and configuration. It is not a hosted always-on service and does not guarantee paid-model performance for free.
+- `GITHUB_TOKEN`: fine-grained GitHub integration token with only the necessary permissions.
+- `TAVILY_API_KEY`: web-search provider key.
 
-## Version 1.2.0 — backend + iPhone package
+GitHub operations fail closed unless `GITHUB_ALLOWED_REPOSITORIES` explicitly names the permitted `owner/repository`. The project configuration currently restricts this to `Mustafa163m/AI-AGENT-CONTROL-CENTER`.
 
-The backend service is part of this repository and can be started with `bash scripts/setup-backend.sh` on a computer with Docker. It securely prompts for the OpenRouter key, generates `AGENT_API_KEY`, starts the FastAPI service, and checks its health. Then follow [DEPLOYMENT.md](DEPLOYMENT.md) to connect the iPhone on the same Wi-Fi or deploy the container to a persistent HTTPS host. A release ZIP contains both the iOS project and the backend source; it does not itself host a cloud server.
+Do not put any secret in this repository, the iOS app, or ChatGPT messages. The app's server access-key field is for `AGENT_API_KEY`, never the OpenRouter key.
 
-## Native iPhone app
+Cloudflare Free has product quotas and is not unlimited compute. The upstream model provider may impose separate rate limits or charges. A successful CI build is not proof that the backend is live: deployment is complete only after the Worker is deployed and the live health check reports `ok: true`.
 
-A native SwiftUI iOS client is included in `ios/`. It provides an AI chat-first home screen, task progress and final reports, dashboard, task history, agent list, and server settings. See [ios/README.md](ios/README.md) for Xcode build and signing steps.
+## iOS build and unsigned IPA
 
-The app is MIT-licensed with the rest of the repository. It has no artificial app-side task-attempt cap; model-provider quotas, rate limits, and billing still apply. The app requires the backend to be running at a network-reachable URL.
+Open `ios/AgentControlCenter.xcodeproj` in Xcode and build the `AgentControlCenter` scheme for an iPhone device.
+
+The GitHub Actions workflow **Validate Agent Control Center v4 iOS** builds the simulator target and a real iPhoneOS arm64 app, verifies the IPA archive, and uploads a build artifact. On a push to `v4-development`, it also publishes `AgentControlCenter-v4-unsigned.ipa` to a GitHub Release.
+
+The IPA is intentionally unsigned. It is a genuine iPhoneOS arm64 package, but it must be re-signed with an appropriate Apple certificate and matching provisioning profile before installation.
+
+### One-time GitHub Release permission
+
+The workflow requests `contents: write` to publish a Release. If GitHub returns HTTP 403, change the repository setting:
+
+1. Open **Settings → Actions → General**.
+2. Under **Workflow permissions**, select **Read and write permissions**.
+3. Save.
+
+The workflow's `permissions` block still narrows its token to repository contents. No personal access token needs to be shared in chat. See [GitHub's repository Actions settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository).
+
+## Agent tools and limits
+
+- GitHub tools are limited to the explicit repository allowlist.
+- Web search and public-page retrieval require the optional Tavily key and are size-bounded.
+- Video generation is not connected. The app and agent must not claim to have rendered a video.
+- Queue concurrency, task admission, Cloudflare quotas and model-provider limits are separate constraints.
+
+## Legacy Python backend
+
+The original FastAPI/SQLite backend remains available for self-hosted use. Its Docker instructions and environment settings apply only to that legacy runtime. For the v4 Cloudflare deployment, follow [cloudflare/README.md](cloudflare/README.md). For the iPhone app and its account/session behavior, see [ios/README.md](ios/README.md).

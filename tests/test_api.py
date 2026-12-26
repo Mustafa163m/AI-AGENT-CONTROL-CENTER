@@ -214,3 +214,98 @@ def test_account_register_login_and_logout(monkeypatch, tmp_path):
     finally:
         object.__setattr__(settings, "auth", previous_auth)
         object.__setattr__(settings, "host", previous_host)
+
+
+def test_runtime_endpoint_reports_real_worker_and_queue_metrics():
+    with TestClient(app) as client:
+        response = client.get("/api/runtime")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["api_version"] == "4.0.0-dev"
+        runtime = data["runtime"]
+        assert runtime["worker_kind"] == "asyncio-coroutine"
+        assert runtime["worker_coroutines"] == settings.concurrency
+        assert runtime["max_concurrency"] == settings.concurrency
+        assert runtime["logical_agent_identities"] == settings.pool_size
+        assert isinstance(runtime["active_tasks"], int)
+        assert isinstance(runtime["queued_tasks"], int)
+        assert runtime["max_inflight_tasks"] >= 1
+        assert runtime["inflight_tasks"] == runtime["active_tasks"] + runtime["queued_tasks"]
+        assert runtime["available_task_slots"] >= 0
+
+
+def test_task_steps_are_persisted_in_order(tmp_path):
+    from agent.store import Store
+
+    store = Store(str(tmp_path / "steps.db"))
+    task = store.create("Build a feature", "Feature", ["lead-orchestrator"], 3)
+    first = store.create_step(task["id"], 1, "coder-01", "coder", "Implement the feature", "none")
+    second = store.create_step(task["id"], 2, "reviewer-02", "reviewer", "Review the change", "none")
+    store.update_step(first, status="completed", result="Implementation finished", started_at="2026-12-26T10:00:00+00:00", completed_at="2026-12-26T10:01:00+00:00")
+    store.update_step(second, status="running", started_at="2026-12-26T10:02:00+00:00")
+
+    steps = store.steps(task["id"])
+    assert [step["ordinal"] for step in steps] == [1, 2]
+    assert steps[0]["status"] == "completed"
+    assert steps[0]["result"] == "Implementation finished"
+    assert steps[1]["status"] == "running"
+    assert steps[1]["agent_id"] == "reviewer-02"
+
+
+def test_interrupted_steps_are_marked_and_retry_ordinals_continue(tmp_path):
+    from agent.store import Store
+
+    store = Store(str(tmp_path / "recovery.db"))
+    task = store.create("Recover this task", "Recovery", ["lead-orchestrator"], 4)
+    first = store.create_step(task["id"], 1, "coder-01", "coder", "First attempt", "none")
+    store.update_step(first, status="running", started_at="2026-12-26T10:00:00+00:00")
+    store.interrupt_unfinished_steps(task["id"])
+    second = store.create_step(task["id"], 1, "coder-01", "coder", "Retry attempt", "none")
+
+    steps = store.steps(task["id"])
+    assert steps[0]["status"] == "interrupted"
+    assert steps[1]["ordinal"] == 2
+    assert steps[1]["status"] == "planned"
+
+
+def test_failed_task_retry_endpoint(monkeypatch, tmp_path):
+    import asyncio
+    from fastapi.testclient import TestClient
+    from agent import api as api_module
+    from agent.store import Store
+
+    test_store = Store(str(tmp_path / "retry.db"))
+    task = test_store.create("Retry this task", "Retry", ["lead-orchestrator"], 2)
+    test_store.update(task["id"], status="failed", error="temporary failure")
+
+    async def fake_submit(task_id):
+        assert task_id == task["id"]
+
+    monkeypatch.setattr(api_module, "store", test_store)
+    monkeypatch.setattr(api_module.engine, "submit", fake_submit)
+    with TestClient(api_module.app) as client:
+        response = client.post(f"/api/tasks/{task['id']}/retry")
+    assert response.status_code == 200
+    assert response.json()["status"] == "queued"
+    assert response.json()["error"] is None
+
+
+def test_orchestrator_rejects_work_when_capacity_is_full(monkeypatch):
+    import asyncio
+    import pytest
+    from agent import orchestrator as orchestrator_module
+
+    previous_limit = settings.max_inflight_tasks
+    previous_queue = engine.queue
+    previous_active = engine.active
+    object.__setattr__(settings, "max_inflight_tasks", 1)
+    engine.queue = asyncio.Queue()
+    engine.active = {}
+    engine.queue.put_nowait("already-queued")
+    try:
+        with pytest.raises(orchestrator_module.QueueSaturated):
+            asyncio.run(engine.submit("new-task"))
+    finally:
+        engine.queue = previous_queue
+        engine.active = previous_active
+        object.__setattr__(settings, "max_inflight_tasks", previous_limit)

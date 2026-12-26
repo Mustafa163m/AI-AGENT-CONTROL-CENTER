@@ -1,0 +1,134 @@
+name: Validate Agent Control Center v4 iOS
+
+on:
+  push:
+    branches: [v4-development]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios-v4-validation.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios-v4-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  # Keep only the newest validation for each branch/event; avoid piling up obsolete macOS builds.
+  group: agent-center-v4-ios-validation-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - name: Checkout v4 source
+        uses: actions/checkout@v4
+
+      - name: Verify Xcode project
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -list -project ios/AgentControlCenter.xcodeproj
+
+      - name: Normalize app icon for the iOS asset catalog
+        run: |
+          set -euo pipefail
+          ICON="ios/AgentControlCenter/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+          test -s "$ICON"
+          sips -z 1024 1024 "$ICON" --out "$RUNNER_TEMP/AppIcon-1024.png"
+          cp "$RUNNER_TEMP/AppIcon-1024.png" "$ICON"
+          python3 - "$ICON" <<'PY'
+          import struct
+          import sys
+          with open(sys.argv[1], "rb") as image:
+              header = image.read(24)
+          if header[:8] != b"\x89PNG\r\n\x1a\n":
+              raise SystemExit("App icon is not a valid PNG.")
+          width, height = struct.unpack(">II", header[16:24])
+          if (width, height) != (1024, 1024):
+              raise SystemExit(f"Expected 1024x1024 app icon, got {width}x{height}.")
+          print(f"Verified normalized app icon: {width}x{height}")
+          PY
+
+      - name: Build iPhone Simulator target
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project ios/AgentControlCenter.xcodeproj \
+            -scheme AgentControlCenter \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/V4Simulator" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Build iPhoneOS arm64 target and package unsigned IPA
+        run: |
+          set -euo pipefail
+          DERIVED="$RUNNER_TEMP/V4Device"
+          xcodebuild \
+            -project ios/AgentControlCenter.xcodeproj \
+            -scheme AgentControlCenter \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$DERIVED" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+          APP="$DERIVED/Build/Products/Release-iphoneos/AgentControlCenter.app"
+          test -d "$APP"
+          EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$APP/Info.plist")
+          PLATFORM=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$APP/Info.plist")
+          ARCHS=$(xcrun lipo -archs "$APP/$EXECUTABLE")
+          test "$PLATFORM" = "iPhoneOS"
+          [[ " $ARCHS " == *" arm64 "* ]]
+          test -s "$APP/$EXECUTABLE"
+
+          mkdir -p "$RUNNER_TEMP/ipa/Payload" dist/ios
+          ditto "$APP" "$RUNNER_TEMP/ipa/Payload/AgentControlCenter.app"
+          (cd "$RUNNER_TEMP/ipa" && /usr/bin/zip -qry "$GITHUB_WORKSPACE/dist/ios/AgentControlCenter-v4-unsigned.ipa" Payload)
+          unzip -t dist/ios/AgentControlCenter-v4-unsigned.ipa
+          echo "Verified v4 unsigned IPA for iPhoneOS arm64."
+
+      - name: Upload v4 unsigned IPA validation artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AgentControlCenter-v4-unsigned-IPA
+          path: dist/ios/AgentControlCenter-v4-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Enforce v4 release readiness gate
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/v4-development'
+        run: |
+          set -euo pipefail
+          ICON="ios/AgentControlCenter/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+          test -s "$ICON" || { echo "Release blocked: production AppIcon.png is missing." >&2; exit 1; }
+          echo "Icon asset exists. Backend configuration is intentionally deferred to a post-install setup."
+
+      - name: Publish v4 unsigned IPA to GitHub Release
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/v4-development'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="ios-unsigned-v4.0.0-build-${GITHUB_RUN_NUMBER}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/ios/AgentControlCenter-v4-unsigned.ipa --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" \
+              dist/ios/AgentControlCenter-v4-unsigned.ipa \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Agent Control Center iOS v4.0.0 — unsigned build ${GITHUB_RUN_NUMBER}" \
+              --notes "Native SwiftUI iPhone app v4.0.0. This IPA is unsigned and must be re-signed with a matching Apple certificate and provisioning profile before installation. The backend is intentionally not configured in this build; configure its HTTPS URL later in app settings after deployment."
+          fi
+          echo "Published v4 release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG"

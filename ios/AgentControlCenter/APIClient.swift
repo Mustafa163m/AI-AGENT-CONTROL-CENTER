@@ -82,6 +82,23 @@ struct TaskItem: Codable, Identifiable {
     let error: String?
     let max_steps: Int?
     let events: [TaskEvent]?
+    let steps: [TaskStep]?
+}
+
+struct TaskStep: Codable, Identifiable {
+    let id: String
+    let attempt: Int?
+    let ordinal: Int
+    let agent_id: String
+    let role: String
+    let instruction: String
+    let tool: String
+    let tool_result: String?
+    let status: String
+    let result: String?
+    let error: String?
+    let started_at: String?
+    let completed_at: String?
 }
 
 struct TaskEvent: Codable, Identifiable {
@@ -109,6 +126,24 @@ struct HealthInfo: Codable {
     let features: HealthFeatures?
 }
 
+struct RuntimeMetrics: Codable {
+    let worker_coroutines: Int
+    let max_concurrency: Int
+    let active_tasks: Int
+    let queued_tasks: Int
+    let logical_agent_identities: Int
+    let worker_kind: String
+    let inflight_tasks: Int?
+    let max_inflight_tasks: Int?
+    let available_task_slots: Int?
+    let saturated: Bool?
+}
+
+struct RuntimeResponse: Codable {
+    let api_version: String
+    let runtime: RuntimeMetrics
+}
+
 struct AgentPage: Codable {
     let total: Int
     let offset: Int
@@ -125,6 +160,11 @@ private struct CancelResponse: Decodable {
     let cancelled: Bool
 }
 
+private struct ServerErrorResponse: Decodable {
+    let detail: String?
+    let message: String?
+}
+
 enum APIError: LocalizedError {
     case invalidURL
     case server(String)
@@ -133,9 +173,9 @@ enum APIError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidURL: return "رابط الخادم غير صحيح. تأكد من العنوان."
+        case .invalidURL: return "لم تتم إضافة الخادم بعد. بعد تجهيز الخادم، أضف رابطه من الإعدادات لتفعيل المحادثة الذكية والمهام."
         case .server(let message): return message
-        case .unauthorized: return "مفتاح الوصول غير صحيح. راجع AGENT_API_KEY في إعدادات الخادم."
+        case .unauthorized: return "جلسة الدخول منتهية أو مفتاح الوصول غير صحيح. سجّل الدخول مجدداً أو راجع إعدادات الخادم."
         case .decoding: return "وصل رد غير متوقع من الخادم. تأكد من أن إصدار الخادم محدث."
         }
     }
@@ -185,7 +225,9 @@ final class APIClient: ObservableObject {
 
         var req = URLRequest(url: url)
         req.httpMethod = method
-        req.timeoutInterval = 45
+        // The chat route performs an upstream model request that may take up to
+        // 90 seconds; keep the client alive long enough to receive its response.
+        req.timeoutInterval = path == "/api/chat" ? 120 : 45
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         let activeKey = sessionToken.isEmpty ? apiKey : sessionToken
@@ -196,13 +238,34 @@ final class APIClient: ObservableObject {
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 { throw APIError.unauthorized }
         guard (200..<300).contains(code) else {
-            let message = String(data: data, encoding: .utf8) ?? "HTTP \(code)"
+            let decoded = try? JSONDecoder().decode(ServerErrorResponse.self, from: data)
+            let message = decoded?.detail ?? decoded?.message
+                ?? String(data: data, encoding: .utf8)
+                ?? "HTTP \(code)"
             throw APIError.server(message)
         }
         do { return try JSONDecoder().decode(T.self, from: data) }
         catch { throw APIError.decoding }
     }
 
+    func restoreSession() async {
+        guard !sessionToken.isEmpty else { return }
+        do {
+            let account: AccountInfo = try await request("/api/auth/me")
+            accountEmail = account.email
+            UserDefaults.standard.set(account.email, forKey: "accountEmail")
+        } catch APIError.unauthorized {
+            clearLocalSession()
+        } catch {
+            // A temporary network failure must not erase a valid saved session.
+        }
+    }
+
+    private func clearLocalSession() {
+        sessionToken = ""
+        accountEmail = nil
+        UserDefaults.standard.removeObject(forKey: "accountEmail")
+    }
     func registerAccount(email: String, password: String) async throws {
         let payload = ["email": email, "password": password]
         let data = try JSONSerialization.data(withJSONObject: payload)
@@ -219,10 +282,13 @@ final class APIClient: ObservableObject {
     }
 
     func logoutAccount() async throws {
-        let _: [String: Bool] = try await request("/api/auth/logout", method: "POST")
-        sessionToken = ""
-        accountEmail = nil
-        UserDefaults.standard.removeObject(forKey: "accountEmail")
+        do {
+            let _: [String: Bool] = try await request("/api/auth/logout", method: "POST")
+        } catch APIError.unauthorized {
+            clearLocalSession()
+            return
+        }
+        clearLocalSession()
     }
 
     func health() async throws -> HealthInfo {
@@ -231,6 +297,10 @@ final class APIClient: ObservableObject {
         healthInfo = value
         lastChecked = Date()
         return value
+    }
+
+    func runtime() async throws -> RuntimeResponse {
+        try await request("/api/runtime")
     }
 
     func tasks() async throws -> [TaskItem] {
@@ -264,6 +334,11 @@ final class APIClient: ObservableObject {
         ]
         let data = try JSONSerialization.data(withJSONObject: payload)
         return try await request("/api/tasks", method: "POST", body: data)
+    }
+
+    func retry(_ id: String) async throws -> TaskItem {
+        let safeID = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        return try await request("/api/tasks/\(safeID)/retry", method: "POST")
     }
 
     func cancel(_ id: String) async throws {

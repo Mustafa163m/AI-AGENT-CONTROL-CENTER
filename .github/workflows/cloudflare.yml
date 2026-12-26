@@ -1,0 +1,116 @@
+name: cloudflare-worker-validation
+on:
+  push:
+    branches: [v4-development]
+    paths:
+      - "cloudflare/**"
+      - ".github/workflows/cloudflare.yml"
+  pull_request:
+    paths:
+      - "cloudflare/**"
+      - ".github/workflows/cloudflare.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install JavaScript dependencies
+        working-directory: cloudflare
+        run: npm install --no-audit --no-fund
+      - name: Type-check production Worker
+        working-directory: cloudflare
+        run: npm run typecheck
+      - name: Run unit tests
+        working-directory: cloudflare
+        run: npm test
+      - name: Validate Wrangler configuration and deployment guard
+        working-directory: cloudflare
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const config = JSON.parse(fs.readFileSync("wrangler.jsonc", "utf8"));
+          if (config.main !== "src/index.ts") throw new Error("Worker entrypoint must be the native TypeScript runtime.");
+          if (config.d1_databases?.[0]?.binding !== "DB") throw new Error("D1 binding DB is missing.");
+          if (!config.queues?.producers?.some(item => item.binding === "TASK_QUEUE")) throw new Error("Queue producer binding is missing.");
+          if (!config.queues?.consumers?.some(item => item.queue === "agent-control-center-v4-tasks")) throw new Error("Queue consumer is missing.");
+          if (!config.triggers?.crons?.includes("* * * * *")) throw new Error("Scheduled task recovery cron is missing.");
+          if (!config.secrets?.required?.includes("AGENT_API_KEY") || !config.secrets?.required?.includes("OPENROUTER_API_KEY")) {
+            throw new Error("Required runtime secrets are not declared.");
+          }
+          const worker = fs.readFileSync("src/index.ts", "utf8");
+          if (!worker.includes("recoverStalledTasks") || !worker.includes("async scheduled(")) throw new Error("Scheduled task recovery handler is missing.");
+          const deploy = fs.readFileSync("scripts/deploy.sh", "utf8");
+          const deploymentCommands = [
+            '["wrangler", "d1", "list"',
+            '["wrangler", "d1", "create"',
+            "npx wrangler queues create",
+            "npx wrangler d1 migrations apply",
+            "npx wrangler secret bulk",
+            "npx wrangler deploy"
+          ];
+          for (const required of deploymentCommands) {
+            if (!deploy.includes(required)) throw new Error("Deployment bootstrap missing: " + required);
+          }
+          if (fs.existsSync("worker.py") || fs.existsSync("pyproject.toml")) {
+            throw new Error("Obsolete Python beta runtime must not remain in the production Cloudflare directory.");
+          }
+          NODE
+      - name: Validate all D1 migrations and queue state
+        working-directory: cloudflare
+        run: |
+          python - <<'PY'
+          import sqlite3
+          from pathlib import Path
+          db = sqlite3.connect(":memory:")
+          migrations = sorted(Path("migrations").glob("*.sql"))
+          if len(migrations) < 3:
+              raise SystemExit("Expected the complete versioned D1 migration chain.")
+          for migration in migrations:
+              db.executescript(migration.read_text(encoding="utf-8"))
+          expected = {"users", "sessions", "auth_attempts", "tasks", "events", "task_steps"}
+          actual = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+          if expected - actual:
+              raise SystemExit(f"Missing D1 tables: {sorted(expected - actual)}")
+          task_columns = {row[1] for row in db.execute("PRAGMA table_info(tasks)")}
+          step_columns = {row[1] for row in db.execute("PRAGMA table_info(task_steps)")}
+          if not {"attempts", "stage", "progress_index", "plan_json", "lease_token", "lease_expires_at"}.issubset(task_columns):
+              raise SystemExit("Queue execution state columns are incomplete.")
+          if not {"attempt", "tool_result"}.issubset(step_columns):
+              raise SystemExit("Task step retry/tool history columns are incomplete.")
+          db.execute("INSERT INTO tasks(id,title,prompt,status,created_at,updated_at) VALUES('t','t','p','queued','now','now')")
+          db.execute("INSERT INTO task_steps(id,task_id,attempt,ordinal,agent_id,role,instruction,status) VALUES('s0','t',0,1,'a','writer','first','completed')")
+          db.execute("INSERT INTO task_steps(id,task_id,attempt,ordinal,agent_id,role,instruction,status) VALUES('s1','t',1,1,'a','writer','retry','completed')")
+          if db.execute("SELECT COUNT(*) FROM task_steps WHERE task_id='t'").fetchone()[0] != 2:
+              raise SystemExit("Task retry history is not preserved.")
+          print(f"Validated {len(migrations)} D1 migrations and durable queue schema.")
+          PY
+      - name: Validate deployment shell
+        working-directory: cloudflare
+        run: bash -n scripts/deploy.sh
+      - name: Validate Wrangler CLI and production bundle without deploying
+        working-directory: cloudflare
+        env:
+          AGENT_API_KEY: ci-validation-only-not-a-production-secret
+          OPENROUTER_API_KEY: ci-validation-only-not-a-production-secret
+        run: |
+          cp wrangler.jsonc wrangler.ci.jsonc
+          trap 'rm -f wrangler.ci.jsonc' EXIT
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const config = JSON.parse(fs.readFileSync("wrangler.ci.jsonc", "utf8"));
+          config.d1_databases[0].database_id = "00000000-0000-4000-8000-000000000001";
+          fs.writeFileSync("wrangler.ci.jsonc", JSON.stringify(config, null, 2));
+          NODE
+          npx wrangler --version
+          npx wrangler deploy --dry-run --config wrangler.ci.jsonc

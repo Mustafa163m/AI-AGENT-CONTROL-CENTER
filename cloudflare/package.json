@@ -1,0 +1,17 @@
+{
+  "name": "agent-control-center-cloudflare",
+  "private": true,
+  "version": "4.0.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "deploy": "bash scripts/deploy.sh",
+    "dev": "wrangler dev"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "wrangler": "^4.0.0",
+    "vitest": "^3.0.0"
+  }
+}

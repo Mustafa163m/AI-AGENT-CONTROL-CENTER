@@ -27,6 +27,7 @@ class Settings:
     host: str = os.getenv("HOST", "127.0.0.1")
     port: int = int(os.getenv("PORT", "8787"))
     concurrency: int = max(1, min(64, int(os.getenv("MAX_CONCURRENCY", "8"))))
+    max_inflight_tasks: int = max(1, min(10000, int(os.getenv("MAX_INFLIGHT_TASKS", "256"))))
     pool_size: int = max(1, min(5000, int(os.getenv("AGENT_POOL_SIZE", "5000"))))
     max_steps: int = max(1, min(20, int(os.getenv("MAX_STEPS_PER_TASK", "12"))))
     max_output: int = max(1000, int(os.getenv("MAX_TOOL_OUTPUT_CHARS", "12000")))
