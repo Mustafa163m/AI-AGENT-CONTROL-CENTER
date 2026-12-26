@@ -337,6 +337,11 @@ private struct DashboardView: View {
 
     private var completedCount: Int { tasks.filter { $0.status == "completed" }.count }
     private var activeCount: Int { tasks.filter { $0.status == "running" || $0.status == "queued" }.count }
+    private var capacityLabel: String {
+        guard let runtime, let available = runtime.available_task_slots,
+              let maximum = runtime.max_inflight_tasks else { return "—" }
+        return "\(available)/\(maximum)"
+    }
 
     var body: some View {
         NavigationStack {
@@ -360,6 +365,12 @@ private struct DashboardView: View {
                     HStack(spacing: 10) {
                         MetricTile(title: "مهام نشطة", value: runtime?.active_tasks.formatted() ?? activeCount.formatted(), icon: "bolt.fill", accent: CenterStyle.orange)
                         MetricTile(title: "في قائمة الانتظار", value: runtime?.queued_tasks.formatted() ?? "—", icon: "hourglass", accent: CenterStyle.blue)
+                    }
+                    .padding(.horizontal, 20)
+
+                    HStack(spacing: 10) {
+                        MetricTile(title: "إجمالي المهام المحمّلة", value: runtime?.inflight_tasks?.formatted() ?? "—", icon: "square.stack.3d.up", accent: CenterStyle.cyan)
+                        MetricTile(title: "السعة المتاحة / القصوى", value: capacityLabel, icon: "gauge", accent: runtime?.saturated == true ? CenterStyle.orange : CenterStyle.green)
                     }
                     .padding(.horizontal, 20)
 
