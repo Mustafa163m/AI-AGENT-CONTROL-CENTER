@@ -2,7 +2,7 @@ import type { Env } from "./types";
 
 function errorText(error: unknown): string { return error instanceof Error ? error.message : String(error); }
 function isPrivateHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\\[|\\]$/g, "").replace(/\\.$/, "");
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
   if (host.includes(":")) return true;
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
       host.endsWith(".internal") || host.endsWith(".lan") || host.endsWith(".home") ||
