@@ -1,52 +1,77 @@
-# Agent Control Center — iOS
+# Agent Control Center — iOS v4.0.0
 
-Native SwiftUI iPhone client for the Agent Control Center backend (minimum iOS 16, release version 1.2.0).
+Native SwiftUI iPhone client for the Agent Control Center Cloudflare runtime. Minimum supported version: iOS 16.
 
-## Features
+## Included in v4
 
-- A chat-first AI assistant backed by the OpenRouter model configured on the server; ordinary messages receive direct replies and multi-step requests are queued as tracked agent tasks. Chat/task availability is reported from the actual backend key configuration, not guessed by the app.
-- Live backend health and model status.
-- Task creation with configurable step limits.
-- Task search, status filters, auto-refresh, detailed results, event history, cancellation, and task-result reports inside chat.
-- Animated chat navigation, saved conversation history, and clickable Markdown links returned in task reports.
-- Paginated agent identity directory.
-- Server URL and optional backend API key settings.
-- Arabic, right-to-left interface with a polished dark control-room design.
+- Arabic, right-to-left chat-first interface with saved conversation history.
+- Direct AI chat plus multi-stage tasks coordinated through durable Cloudflare Queue messages.
+- Account registration and login; session tokens are stored in the iOS Keychain and checked on app launch.
+- Server access key stored in the iOS Keychain; the OpenRouter provider key remains server-side and is never entered in the app.
+- Live health, model, runtime and task-capacity information.
+- Task history, events, specialist steps, persisted tool output, final reports, cancellation and retry.
+- Agent identity directory with 5,000 logical role identities. This is not a claim of 5,000 simultaneously running workers; actual worker concurrency is shown separately.
+- Appearance controls, accent colors, layout density and chat text scaling.
 
-## Unsigned IPA release
+## v4 unsigned iPhone IPA
 
-The GitHub Actions workflow **Build, launch-test, and publish unsigned iPhone IPA** first builds and launches the app in an iPhone Simulator, then builds an arm64 iPhoneOS app and verifies the executable and IPA bundle before publishing. The workflow also stores a simulator screenshot as a separate validation artifact. The IPA is intentionally unsigned.
+The workflow **Validate Agent Control Center v4 iOS** builds the simulator target and a real iPhoneOS arm64 app, verifies the executable and IPA archive, and uploads an artifact. On a push to `v4-development`, it also publishes the IPA to a GitHub Release.
 
-The repository now includes a committed Xcode project at `ios/AgentControlCenter.xcodeproj`, so the release workflow no longer needs to install XcodeGen or generate a project at run time.
+The release asset is named `AgentControlCenter-v4-unsigned.ipa`.
 
-1. Open the repository Actions tab.
-2. Select **Build, launch-test, and publish unsigned iPhone IPA**.
-3. Choose **Run workflow**, or push a change under `ios/`.
-4. When the run succeeds, download `AgentControlCenter-unsigned.ipa` from the GitHub Release.
+**The IPA is unsigned.** It is a real iPhoneOS arm64 app bundle, but it is not ready to install directly. It must be re-signed with an appropriate Apple certificate and matching provisioning profile.
 
-**Important:** an unsigned IPA is a package for re-signing, not an install-ready iPhone application. It must be signed using an appropriate Apple certificate and matching provisioning profile before installation.
+### One-time GitHub release permission
 
-## Build locally
+The workflow already requests only `contents: write`, which is required to create a GitHub Release. The repository currently rejects that permission with HTTP 403. To allow automatic release publishing:
 
-Open `ios/AgentControlCenter.xcodeproj` in Xcode and build the AgentControlCenter target for an iOS device.
+1. Open the repository's **Settings**.
+2. Go to **Actions → General**.
+3. Under **Workflow permissions**, select **Read and write permissions**.
+4. Save the setting.
 
-## Backend connection
+The workflow's own `permissions` block still limits its token to repository contents; this setting does not require creating or sharing a personal access token. GitHub documents this repository-level default and the `contents: write` release permission. See [GitHub Actions repository settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository) and [workflow permissions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax).
 
-The backend source and a guided Docker setup helper are included in the repository. Follow [DEPLOYMENT.md](../DEPLOYMENT.md) or run `bash scripts/setup-backend.sh` from the repository root on a computer with Docker. This creates a private `.env`, asks for the OpenRouter key, generates the backend access key, starts the service, and prints the LAN address when available.
+## Cloudflare backend
 
+The native TypeScript Worker, D1 migrations, Queues, tests and deployment script are in `cloudflare/`.
 
+For Workers Builds, use:
 
-The app needs a reachable backend URL in Settings. `127.0.0.1` means the iPhone itself, not your computer or cloud server. Deploy the Python service to a reachable HTTPS host for remote use. If `AGENT_API_KEY` is enabled on the server, enter that value in the app's backend API key field.
+- Repository: `Mustafa163m/AI-AGENT-CONTROL-CENTER`
+- Branch: `v4-development`
+- Root directory: `cloudflare`
+- Build command: `npm install --no-audit --no-fund`
+- Deploy command: `npm run deploy`
+- Preview builds: off until isolated preview resources are configured.
 
-Never enter your OpenRouter key in the iOS app. Provider quotas, rate limits, and billing remain controlled by the provider and backend configuration.
+The deployment script validates the code, provisions or finds the D1 database and Queues, applies migrations, uploads runtime secrets with the Worker, deploys, and checks the live `/api/health` endpoint.
 
-## Agent counts
+Required Workers Builds secrets:
 
-The agent directory exposes logical role identities. Actual worker concurrency is configured separately on the backend through `MAX_CONCURRENCY`; the app presents both values so they are not confused.
+- `AGENT_API_KEY`: server-owner key used by the app to bootstrap the first account.
+- `OPENROUTER_API_KEY`: model-provider key used only by the server.
 
+Optional secrets:
 
-## Chat and execution boundaries
+- `GITHUB_TOKEN`: GitHub integration; the Worker fails closed unless `GITHUB_ALLOWED_REPOSITORIES` explicitly lists the allowed repository.
+- `TAVILY_API_KEY`: web search.
 
-The chat endpoint separates normal conversation from multi-step tasks. For example, a greeting is answered directly by the configured language model; a request to build or research something is submitted to the orchestrator and the app tracks its task status until a final report is returned. Current platform tools include optional web search/page retrieval and GitHub repository/issue/branch/file/pull-request operations. No video-rendering provider is connected in this version, so the app must not claim to have rendered a video; connect a supported video-generation service before requesting finished video files.
+Never put provider keys in the iOS app, repository files, or chat. The Worker uses `MAX_CONCURRENCY` for consumer concurrency and `MAX_INFLIGHT_TASKS` for queue admission. Cloudflare Free has quotas and is not unlimited compute; the upstream model provider may also have separate limits or charges.
 
-The IPA release is deliberately unsigned. The signed-release workflow now fails instead of showing a misleading green success when Apple signing secrets are absent. A device-installable signed IPA requires a valid distribution certificate and a provisioning profile that includes the target device (or another appropriate distribution method).
+The backend has **not** been considered live until deployment succeeds and the live health check passes. A successful CI build alone does not prove deployment.
+
+## Connect the iPhone app
+
+After the Worker is deployed and its health check passes:
+
+1. Open the app's Settings tab.
+2. Enter the Worker HTTPS URL as the server address.
+3. Enter the server-owner `AGENT_API_KEY` in the server access-key field.
+4. Create the first account, then sign in. Later sessions use the saved Keychain session token.
+
+Do not enter the OpenRouter key in the app. If the server URL or key changes, validate the connection from the app before submitting tasks.
+
+## Feature boundaries
+
+GitHub operations are limited to explicitly allowlisted repositories. Web search requires the optional Tavily secret. Video generation is not connected, so the app must not claim to render video. The logical agent directory does not represent 5,000 simultaneous compute workers.
