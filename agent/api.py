@@ -16,7 +16,7 @@ from .orchestrator import Orchestrator
 
 store = Store(settings.database)
 engine = Orchestrator(store)
-app = FastAPI(title="Agent Control Center", version="3.0.0")
+app = FastAPI(title="Agent Control Center", version="4.0.0-dev")
 
 
 class AccountRegister(BaseModel):
