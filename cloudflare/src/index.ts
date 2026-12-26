@@ -230,9 +230,9 @@ async function recoverStalledTasks(env: Env): Promise<void> {
   const candidates = await dbAll<{ id: string; attempts: number; updated_at: string }>(
     env.DB,
     "SELECT id,attempts,updated_at FROM tasks WHERE status IN ('queued','running') AND " +
-    "((lease_token IS NULL AND updated_at<?) OR (lease_expires_at IS NOT NULL AND lease_expires_at<?)) " +
+    "((lease_token IS NULL AND updated_at<?) OR (lease_expires_at IS NOT NULL AND lease_expires_at<? AND updated_at<?)) " +
     "ORDER BY updated_at ASC LIMIT 50",
-    cutoff, cutoff
+    cutoff, cutoff, cutoff
   );
   for (const task of candidates) {
     try {
