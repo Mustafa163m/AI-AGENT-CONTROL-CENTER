@@ -1363,13 +1363,13 @@ private struct SettingsView: View {
                                 Image(systemName: "server.rack").foregroundStyle(CenterStyle.cyan)
                                 Text("ما عندك خادم؟").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
                             }
-                            Text("الخادم البرمجي مرفق بالمشروع، لكنه يحتاج تشغيل على كمبيوتر أو استضافة سحابية. افتح دليل الإعداد لمعرفة الخطوات وإنشاء مفتاح الوصول تلقائياً.")
+                            Text("خادم النسخة الرابعة يعمل على Cloudflare، ويحتاج إعداد حساب Cloudflare ومفاتيح الخدمة مرة واحدة. افتح دليل v4 لمعرفة خطوات الإعداد الآمنة.")
                                 .font(.system(size: 10)).foregroundStyle(CenterStyle.muted)
                                 .fixedSize(horizontal: false, vertical: true)
-                            Link(destination: URL(string: "https://github.com/Mustafa163m/AI-AGENT-CONTROL-CENTER/blob/main/DEPLOYMENT.md")!) {
+                            Link(destination: URL(string: "https://github.com/Mustafa163m/AI-AGENT-CONTROL-CENTER/blob/v4-development/cloudflare/README.md")!) {
                                 HStack(spacing: 8) {
                                     Image(systemName: "book.closed.fill")
-                                    Text("فتح دليل تشغيل الخادم")
+                                    Text("فتح دليل إعداد خادم v4")
                                     Spacer()
                                     Image(systemName: "arrow.up.right")
                                 }
