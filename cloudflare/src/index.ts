@@ -39,7 +39,7 @@ async function health(env: Env): Promise<Response> {
     configuration: { admin_key: adminKey, model_provider: provider },
     features: {
       chat: provider, task_orchestration: provider && queue,
-      github: !!env.GITHUB_TOKEN, web_search: !!env.TAVILY_API_KEY, video_generation: false
+      github: !!env.GITHUB_TOKEN && !!env.GITHUB_ALLOWED_REPOSITORIES?.split(",").some(item => item.trim()), web_search: !!env.TAVILY_API_KEY, video_generation: false
     }
   });
 }
@@ -99,7 +99,7 @@ async function taskRoute(request: Request, env: Env, taskId: string, action: str
     if (!task) throw new HttpError(404, "Task not found.");
     const events = await dbAll(env.DB, "SELECT * FROM events WHERE task_id=? ORDER BY id", taskId);
     const steps = await dbAll<StepRow>(env.DB,
-      "SELECT id,task_id,attempt,ordinal,agent_id,role,instruction,tool,status,result,error,started_at,completed_at " +
+      "SELECT id,task_id,attempt,ordinal,agent_id,role,instruction,tool,tool_result,status,result,error,started_at,completed_at " +
       "FROM task_steps WHERE task_id=? ORDER BY attempt,ordinal", taskId);
     return json({ ...publicTask(task), events, steps });
   }
