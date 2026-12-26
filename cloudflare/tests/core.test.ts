@@ -97,7 +97,7 @@ describe("durable task admission", () => {
           async all() { return { results: [], success: true, meta: { changes: 0 } }; }
         };
       }
-      async batch(statements) {
+      async batch(statements: Array<{ run: () => Promise<{ meta: { changes: number }; results: unknown[]; success: boolean }> }>) {
         const results = [];
         for (const statement of statements) results.push(await statement.run());
         return results;
