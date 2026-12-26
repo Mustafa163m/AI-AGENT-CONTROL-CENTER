@@ -53,7 +53,9 @@ test -n "$DB_ID"
 
 ensure_queue() {
   local queue_name="$1"
-  if ! npx wrangler queues list 2>/dev/null | grep -Fq "$queue_name"; then
+  local existing
+  existing="$(npx wrangler queues list)"
+  if ! grep -Fq "$queue_name" <<< "$existing"; then
     npx wrangler queues create "$queue_name" --message-retention-period-secs 86400
   fi
 }
