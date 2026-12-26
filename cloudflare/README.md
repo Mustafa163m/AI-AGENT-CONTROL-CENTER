@@ -11,6 +11,7 @@ This is the production Cloudflare runtime for v4. It is a native TypeScript Clou
 - Queue consumers run with a configured concurrency of eight. The model provider has separate usage and rate limits.
 - D1 leases prevent concurrent deliveries from processing the same task stage. Completed tool results are persisted before the specialist response, reducing duplicate external side effects after retries.
 - Exhausted task deliveries are marked failed and routed to the dead-letter queue. The dead-letter consumer records the delivery and acknowledges it; the user can retry the failed task from iOS.
+- A one-minute scheduled recovery scan re-enqueues active tasks whose lease or queue handoff appears stalled, closing the crash window between D1 state transitions and Queue sends. Queue leases and attempt IDs make duplicate recovery deliveries safe.
 - The original Docker backend is not replaced.
 
 ## One-time Cloudflare resources
