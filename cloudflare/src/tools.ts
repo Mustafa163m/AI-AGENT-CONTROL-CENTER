@@ -19,6 +19,34 @@ function isPrivateHost(hostname: string): boolean {
     (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
     (a === 203 && b === 0 && c === 113) || (a === 100 && b >= 64 && b <= 127);
 }
+export async function readLimitedText(response: Response, maxBytes: number): Promise<string> {
+  const declaredLength = Number(response.headers.get("content-length") ?? 0);
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    await response.body?.cancel();
+    throw new Error("Response exceeds the allowed size limit.");
+  }
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let total = 0;
+  let output = "";
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      total += chunk.value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error("Response exceeds the allowed size limit.");
+      }
+      output += decoder.decode(chunk.value, { stream: true });
+    }
+    output += decoder.decode();
+    return output;
+  } finally {
+    reader.releaseLock();
+  }
+}
 export function safePublicUrl(value: unknown): string {
   const url = new URL(String(value ?? ""));
   if (!["http:", "https:"].includes(url.protocol) || !url.hostname || isPrivateHost(url.hostname)) {
@@ -107,7 +135,8 @@ export async function runTool(env: Env, tool: string, args: Record<string, unkno
       signal: AbortSignal.timeout(25_000)
     });
     if (!response.ok) throw new Error("Web search provider returned HTTP " + response.status);
-    const data = await response.json() as { results?: unknown[] };
+    const raw = await readLimitedText(response, 40_000);
+    const data = JSON.parse(raw) as { results?: unknown[] };
     return JSON.stringify(data.results ?? []).slice(0, 12000);
   }
   if (tool === "fetch_public_page") {
@@ -120,7 +149,7 @@ export async function runTool(env: Env, tool: string, args: Record<string, unkno
     if (!response.ok) throw new Error("Public page returned HTTP " + response.status);
     const type = response.headers.get("content-type") ?? "";
     if (!type.includes("text/") && !type.includes("json")) throw new Error("Only public text and JSON pages can be retrieved.");
-    return (await response.text()).slice(0, 12000);
+    return await readLimitedText(response, 12_000);
   }
   const repository = repositoryName(env, args);
   const [owner, repo] = repository.split("/");
