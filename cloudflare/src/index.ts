@@ -110,14 +110,22 @@ async function taskRoute(request: Request, env: Env, taskId: string, action: str
       throw new HttpError(409, "Only failed or cancelled tasks can be retried.");
     }
     const nextAttempt = task.attempts + 1;
-    const changed = await dbRun(env.DB,
-      "UPDATE tasks SET status='queued',stage='plan',progress_index=0,plan_json=NULL,attempts=?," +
-      "result=NULL,error=NULL,lease_token=NULL,lease_expires_at=NULL,updated_at=? " +
-      "WHERE id=? AND attempts=? AND status IN ('failed','cancelled') " +
-      "AND (SELECT COUNT(*) FROM tasks WHERE status IN ('queued','running') AND id<>?) < ?",
-      nextAttempt, isoNow(), taskId, task.attempts, taskId, maxInflightTasks(env));
+    const retryStamp = isoNow();
+    const retryBatch = await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE tasks SET status='queued',stage='plan',progress_index=0,plan_json=NULL,attempts=?," +
+        "result=NULL,error=NULL,lease_token=NULL,lease_expires_at=NULL,updated_at=? " +
+        "WHERE id=? AND attempts=? AND status IN ('failed','cancelled') " +
+        "AND (SELECT COUNT(*) FROM tasks WHERE status IN ('queued','running') AND id<>?) < ?"
+      ).bind(nextAttempt, retryStamp, taskId, task.attempts, taskId, maxInflightTasks(env)),
+      env.DB.prepare(
+        "INSERT INTO events(task_id,at,kind,detail) " +
+        "SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM tasks WHERE id=? AND attempts=? AND status='queued')"
+      ).bind(taskId, retryStamp, "retry_requested", "A new task attempt was queued.", taskId, nextAttempt)
+    ]);
+    const changed = Number(retryBatch[0]?.meta?.changes ?? 0);
     if (!changed) {
-      const count = await dbFirst<{ count: number }>(env.DB,
+      const count = await dbFirst(env.DB,
         "SELECT COUNT(*) AS count FROM tasks WHERE status IN ('queued','running')");
       if (Number(count?.count ?? 0) >= maxInflightTasks(env)) {
         throw new HttpError(429, "وصل الخادم إلى الحد الأقصى للمهام النشطة والمنتظرة. أعد المحاولة بعد توفر مساحة.", {
@@ -126,8 +134,6 @@ async function taskRoute(request: Request, env: Env, taskId: string, action: str
       }
       throw new HttpError(409, "Task state changed; refresh and retry.");
     }
-    await dbRun(env.DB, "INSERT INTO events(task_id,at,kind,detail) VALUES(?,?,?,?)",
-      taskId, isoNow(), "retry_requested", "A new task attempt was queued.");
     try { await env.TASK_QUEUE.send({ task_id: taskId, attempt: nextAttempt }); }
     catch {
       await dbRun(env.DB, "UPDATE tasks SET status='failed',error=?,updated_at=? WHERE id=? AND attempts=?",
