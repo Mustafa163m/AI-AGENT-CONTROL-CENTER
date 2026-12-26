@@ -87,6 +87,7 @@ struct TaskItem: Codable, Identifiable {
 
 struct TaskStep: Codable, Identifiable {
     let id: String
+    let attempt: Int?
     let ordinal: Int
     let agent_id: String
     let role: String
