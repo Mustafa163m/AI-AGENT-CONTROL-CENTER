@@ -44,7 +44,7 @@ Optional:
 - `GITHUB_TOKEN`: enables GitHub repository, issue, branch, file, pull-request, release, and Actions tools. Restrict it to the intended repository and minimum permissions.
 - `TAVILY_API_KEY`: enables web search.
 
-The deployment script writes supplied secrets to a short-lived, permission-restricted temporary file and uploads them with Wrangler's `--secrets-file` deployment option. Required values are checked before provisioning/deployment. The temporary file is deleted immediately after deployment and is never committed. Values are never committed to the repository. Do not paste secret values into chat.
+The deployment script writes supplied secrets to a short-lived, permission-restricted temporary file and uploads them with `npx wrangler secret bulk <temporary-file>` after the Worker deployment succeeds. Required values are checked before provisioning/deployment. The temporary file is deleted immediately after the upload and is never committed. Values are never committed to the repository. Do not paste secret values into chat.
 
 ## Deployment and migrations
 
