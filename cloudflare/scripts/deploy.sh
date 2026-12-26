@@ -73,8 +73,6 @@ for (const key of ["AGENT_API_KEY", "OPENROUTER_API_KEY", "GITHUB_TOKEN", "TAVIL
 }
 fs.writeFileSync(file, JSON.stringify(secrets), { mode: 0o600 });
 NODE
-npx wrangler secret bulk "$SECRET_FILE"
+npx wrangler deploy --secrets-file "$SECRET_FILE"
 rm -f "$SECRET_FILE"
 trap - EXIT
-
-npx wrangler deploy
