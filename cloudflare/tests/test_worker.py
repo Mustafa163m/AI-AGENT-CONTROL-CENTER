@@ -1,8 +1,12 @@
+import asyncio
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from worker import _github_repository, _public_http_url, _tool_args, app, password_hash
+from worker import AgentTaskWorkflow, _github_repository, _public_http_url, _tool_args, app, password_hash
+from workers import WorkflowEntrypoint
 
 
 def test_tool_args_accepts_structured_json():
@@ -51,9 +55,20 @@ def test_github_repository_requires_token():
 
 def test_password_hash_is_salted_and_deterministic():
     salt = "00112233445566778899aabbccddeeff"
-    first = password_hash("long-test-password", salt)
-    assert first == password_hash("long-test-password", salt)
-    assert first != password_hash("different-password", salt)
+    first = asyncio.run(password_hash("long-test-password", salt))
+    assert first == asyncio.run(password_hash("long-test-password", salt))
+    assert first != asyncio.run(password_hash("different-password", salt))
+
+
+def test_durable_workflow_is_registered_and_configured():
+    assert issubclass(AgentTaskWorkflow, WorkflowEntrypoint)
+    config = json.loads(Path("wrangler.jsonc").read_text())
+    assert "python_workers" in config["compatibility_flags"]
+    assert "python_workflows" in config["compatibility_flags"]
+    workflow = next(item for item in config["workflows"] if item["binding"] == "AGENT_TASK_WORKFLOW")
+    assert workflow["class_name"] == "AgentTaskWorkflow"
+    assert workflow["concurrency"]["limit"] == 8
+
 
 
 def test_ios_api_contract_routes_exist():
