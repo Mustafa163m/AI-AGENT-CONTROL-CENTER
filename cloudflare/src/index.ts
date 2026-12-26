@@ -199,8 +199,9 @@ async function route(request: Request, env: Env): Promise<Response> {
 async function handleQueue(batch: QueueBatch<TaskMessage>, env: Env): Promise<void> {
   for (const message of batch.messages) {
     try {
-      await processTaskMessage(message.body, env);
-      message.ack();
+      const retryAfter = await processTaskMessage(message.body, env);
+      if (retryAfter !== null) message.retry({ delaySeconds: retryAfter });
+      else message.ack();
     } catch (error) {
       console.error("Task queue processing failed", message.body?.task_id, message.attempts,
         error instanceof Error ? error.message : String(error));
