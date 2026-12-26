@@ -22,6 +22,13 @@ class Store:
                 expires_at TEXT NOT NULL,
                 FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)""")
             c.execute("CREATE TABLE IF NOT EXISTS auth_attempts(ip TEXT NOT NULL,attempted_at TEXT NOT NULL)")
+            c.execute("""CREATE TABLE IF NOT EXISTS task_steps(
+                id TEXT PRIMARY KEY, task_id TEXT NOT NULL, ordinal INTEGER NOT NULL,
+                agent_id TEXT NOT NULL, role TEXT NOT NULL, instruction TEXT NOT NULL,
+                tool TEXT NOT NULL, status TEXT NOT NULL, result TEXT, error TEXT,
+                started_at TEXT, completed_at TEXT,
+                FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+                UNIQUE(task_id, ordinal))""")
 
     def db(self):
         c=sqlite3.connect(self.path,timeout=30)
@@ -66,6 +73,28 @@ class Store:
     def events(self,tid):
         with self.db() as c:
             return [dict(x) for x in c.execute("SELECT * FROM events WHERE task_id=? ORDER BY id",(tid,))]
+    def create_step(self,tid,ordinal,agent_id,role,instruction,tool):
+        step_id=str(uuid.uuid4())
+        with self.db() as c:
+            c.execute("""INSERT INTO task_steps(
+                id,task_id,ordinal,agent_id,role,instruction,tool,status
+            ) VALUES(?,?,?,?,?,?,?,?)""",
+            (step_id,tid,ordinal,agent_id,role,str(instruction)[:6000],str(tool)[:120],"planned"))
+        return step_id
+
+    def update_step(self,step_id,**kw):
+        allowed={"status","result","error","started_at","completed_at"}
+        values={k:v for k,v in kw.items() if k in allowed}
+        if not values:return
+        clause=", ".join(f"{key}=?" for key in values)
+        with self.db() as c:
+            c.execute(f"UPDATE task_steps SET {clause} WHERE id=?",(*values.values(),step_id))
+
+    def steps(self,tid):
+        with self.db() as c:
+            rows=c.execute("SELECT * FROM task_steps WHERE task_id=? ORDER BY ordinal",(tid,)).fetchall()
+        return [dict(row) for row in rows]
+
     def create_user(self,email,salt,password_hash):
         user_id=str(uuid.uuid4())
         with self.db() as c:
