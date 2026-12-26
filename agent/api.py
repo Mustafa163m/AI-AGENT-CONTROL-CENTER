@@ -228,6 +228,20 @@ async def create(body: TaskRequest, x_agent_key: str | None = Header(default=Non
     return task
 
 
+@app.post("/api/tasks/{tid}/retry")
+async def retry_task(tid: str, x_agent_key: str | None = Header(default=None)):
+    auth(x_agent_key)
+    item = store.get(tid)
+    if not item:
+        raise HTTPException(404, "Task not found")
+    if item["status"] not in {"failed", "cancelled"}:
+        raise HTTPException(409, "Only failed or cancelled tasks can be retried.")
+    store.update(tid, status="queued", result=None, error=None)
+    store.event(tid, "retry_requested", "Task retry queued by the user.")
+    await engine.submit(tid)
+    return store.get(tid)
+
+
 @app.get("/api/tasks")
 async def tasks(limit: int = 50, x_agent_key: str | None = Header(default=None)):
     auth(x_agent_key)
