@@ -173,7 +173,7 @@ enum APIError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidURL: return "رابط الخادم غير صحيح. تأكد من العنوان."
+        case .invalidURL: return "لم تتم إضافة الخادم بعد. بعد تجهيز الخادم، أضف رابطه من الإعدادات لتفعيل المحادثة الذكية والمهام."
         case .server(let message): return message
         case .unauthorized: return "جلسة الدخول منتهية أو مفتاح الوصول غير صحيح. سجّل الدخول مجدداً أو راجع إعدادات الخادم."
         case .decoding: return "وصل رد غير متوقع من الخادم. تأكد من أن إصدار الخادم محدث."
